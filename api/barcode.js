@@ -1,5 +1,5 @@
 /**
- * GET /api/barcode?code=400000010017[&format=png|svg][&label=A-01]
+ * GET /api/barcode?code=LOC00001[&format=png|svg][&label=A-01]     -> Code 128
  * Public on purpose: the Locations tab's =IMAGE() formula loads it from Google's servers.
  * Output depends only on the query, so it is cached for a year.
  */

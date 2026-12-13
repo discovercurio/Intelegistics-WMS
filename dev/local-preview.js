@@ -102,10 +102,10 @@ if (process.env.SEED !== '0') {
     const r = JSON.parse(g.doPost({ postData: { contents: JSON.stringify({ secret: 'gas-secret-xyz', action, data, user, ctx: { ip: '203.0.113.7', city: 'Frisco', region: 'TX', country: 'US', lat: 33.1507, lng: -96.8236, acc: 11, device: 'iPhone iOS 18.2 · Safari · Home Screen app' } }) } }).getContent());
     if (!r.ok) console.error(action, data.id || '', r.error); return r.data;
   };
-  post('locationSave', { short: 'A-01', long: 'Aisle A · Shelf 1', upc: '400000010021', address: '8501 Wade Blvd, Frisco TX 75034' });
-  post('locationSave', { short: 'A-02', long: 'Aisle A · Shelf 2', upc: '400000010038', address: '8501 Wade Blvd, Frisco TX 75034' });
-  post('locationSave', { short: 'B-01', long: 'Aisle B · Floor pallets', upc: '400000010045', address: '8501 Wade Blvd, Frisco TX 75034' });
-  post('locationSave', { short: 'CAGE', long: 'High-value cage', upc: '', address: '8501 Wade Blvd, Frisco TX 75034' }, 'Larry');
+  post('locationSave', { short: 'A-01', long: 'Aisle A · Shelf 1', code: 'LOC00001', address: '8501 Wade Blvd, Frisco TX 75034' });
+  post('locationSave', { short: 'A-02', long: 'Aisle A · Shelf 2', code: 'LOC00002', address: '8501 Wade Blvd, Frisco TX 75034' });
+  post('locationSave', { short: 'B-01', long: 'Aisle B · Floor pallets', code: 'LOC00003', address: '8501 Wade Blvd, Frisco TX 75034' });
+  post('locationSave', { short: 'CAGE', long: 'High-value cage', code: '', address: '8501 Wade Blvd, Frisco TX 75034' }, 'Larry');
   const inv = g.tab_('Inventory');
   const ids = [];
   for (let i = 0; i < 26; i++) {

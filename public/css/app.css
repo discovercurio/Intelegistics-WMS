@@ -311,7 +311,7 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .loc-row .lr-short { font-size: 18px; font-weight: 800; letter-spacing: .01em; }
 .loc-row .lr-main { flex: 1; min-width: 0; }
 .loc-row .lr-long { color: var(--muted); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.loc-row .lr-upc { font-family: var(--mono); font-size: 12px; color: var(--dim); }
+.loc-row .lr-code { font-family: var(--mono); font-size: 12px; color: var(--dim); }
 .count-badge { min-width: 40px; height: 40px; padding: 0 8px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); font-weight: 800; font-variant-numeric: tabular-nums; }
 .count-badge small { display: block; font-size: 9.5px; color: var(--dim); font-weight: 700; margin-top: -3px; text-transform: uppercase; letter-spacing: .06em; }
 .barcode-card { background: #fff; color: #000; border-radius: 14px; padding: 14px; display: grid; place-items: center; }

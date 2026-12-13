@@ -1,8 +1,8 @@
 // Service worker: makes the home-screen app open instantly. Page = network first (so updates show up
 // right away when online); app files = cached, refreshed in the background; /api is never cached.
-const VERSION = 'wms-v1.1.0';
+const VERSION = 'wms-v1.2.0';
 const SHELL = [
-  '/', '/index.html', '/css/app.css?v=1.1.0', '/js/app.js?v=1.1.0', '/js/api.js?v=1.1.0', '/js/scanner.js?v=1.1.0', '/js/icons.js?v=1.1.0',
+  '/', '/index.html', '/css/app.css?v=1.2.0', '/js/app.js?v=1.2.0', '/js/api.js?v=1.2.0', '/js/scanner.js?v=1.2.0', '/js/icons.js?v=1.2.0',
   '/manifest.webmanifest', '/img/logo-wide.png', '/img/logo-wide-sm.png', '/icons/mark-64.png', '/icons/mark-128.png', '/icons/favicon.png', '/icons/icon-192.png'
 ];
 

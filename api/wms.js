@@ -9,7 +9,7 @@ const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 
 const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'dispose', 'list', 'sell', 'scrap',
-  'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextUpc', 'sales']);
+  'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
 module.exports = async function handler(req, res) {

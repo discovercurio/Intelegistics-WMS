@@ -1,7 +1,7 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.1.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.1.0';
-import { scanCode, warmUp } from './scanner.js?v=1.1.0';
+import { icon } from './icons.js?v=1.2.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.2.0';
+import { scanCode, warmUp } from './scanner.js?v=1.2.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -34,7 +34,7 @@ const fmtAgo = iso => {
   if (ms < 86400000) return Math.floor(ms / 3600000) + 'h';
   return Math.floor(ms / 86400000) + 'd';
 };
-const normCode = c => { let s = String(c || '').trim(); if (/^0\d{12}$/.test(s)) s = s.slice(1); return s.toLowerCase(); };
+const normCode = c => String(c || '').replace(/[\u0000-\u001f\u007f]/g, '').trim().toLowerCase();
 const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem('wms.' + k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('wms.' + k, JSON.stringify(v)); } catch { /* private mode */ } }
@@ -252,7 +252,13 @@ async function loadLocations(force = false) {
   return S.locations;
 }
 const locByShort = s => S.locations.find(l => l.short.toLowerCase() === String(s || '').toLowerCase());
-const locByCode = c => { const n = normCode(c); return n ? S.locations.find(l => l.upc && normCode(l.upc) === n) : null; };
+const locByCode = c => { const n = normCode(c); return n ? S.locations.find(l => l.code && normCode(l.code) === n) : null; };
+/** Scanner check for Auction ID barcodes (both they and location labels are Code 128). */
+const itemCheck = c => {
+  if (isAuctionId(c)) return true;
+  const l = locByCode(c);
+  return l ? `That’s the label for location ${l.short} — scan the item’s Auction ID.` : `That barcode (${c}) isn’t an Auction ID.`;
+};
 
 /** Scans a location barcode -> location object, or null. */
 async function scanLocation(title = 'Scan location') {
@@ -261,6 +267,7 @@ async function scanLocation(title = 'Scan location') {
     kind: 'location', title, hint: 'Line up the location barcode in the box',
     validate: code => {
       if (locByCode(code)) return true;
+      if (isAuctionId(code)) return `That’s Auction ID ${code} — scan the location label.`;
       if (!refreshed) { refreshed = true; loadLocations(true).catch(() => {}); }
       return `Barcode ${code} isn’t assigned to a location (Admin › Locations).`;
     }
@@ -307,7 +314,7 @@ async function viewHome(root) {
     <div class="section-label">Recent activity</div>
     <div class="card" id="feed">${skeleton(1, 120)}</div>`;
   $('#heroScan').onclick = async () => {
-    const res = await scanCode({ kind: 'item', title: 'Look up', validate: c => isAuctionId(c) || `That barcode (${c}) isn’t an Auction ID.` });
+    const res = await scanCode({ kind: 'item', title: 'Look up', validate: itemCheck });
     if (res?.code) go('lookup/' + res.code);
     else if (res?.type) go('lookup');
   };
@@ -387,7 +394,7 @@ function viewFlow(root, kind, argId) {
   let lastDone = '';   // in rapid mode the label you just did is usually still in view: ignore it
   const startScan = async () => {
     const res = await scanCode({ kind: 'item', title: R.title, hint: lastDone && rapidOn() ? `${FLOW[kind].verb} ${lastDone} done ✓ — scan the next item` : '',
-      validate: c => !isAuctionId(c) ? `That barcode (${c}) isn’t an Auction ID.` : rapidOn() && c === lastDone ? { msg: `${lastDone} is done ✓ — scan the next item`, quiet: true } : true });
+      validate: c => itemCheck(c) !== true ? itemCheck(c) : rapidOn() && c === lastDone ? { msg: `${lastDone} is done ✓ — scan the next item`, quiet: true } : true });
     if (res?.code) load(res.code);
     else if (res?.type) $('#manualId').focus();
   };
@@ -888,10 +895,10 @@ async function viewLocationList(root) {
     <div id="locList">${S.locations.length ? '' : skeleton(3, 66)}</div>`;
   const draw = () => {
     const q = $('#q').value.trim().toLowerCase();
-    const list = S.locations.filter(l => !q || [l.short, l.long, l.upc, l.address].join(' ').toLowerCase().includes(q));
+    const list = S.locations.filter(l => !q || [l.short, l.long, l.code, l.address].join(' ').toLowerCase().includes(q));
     $('#locList').innerHTML = list.length ? `<div class="loc-list">${list.map(l => `
       <a class="card loc-row" href="#/locations/${encodeURIComponent(l.short)}">
-        <span class="lr-main"><span class="lr-short">${esc(l.short)}</span><div class="lr-long">${esc(l.long || l.address || '—')}</div><div class="lr-upc">${l.upc ? esc(l.upc) : '<span class="neg">no barcode</span>'}</div></span>
+        <span class="lr-main"><span class="lr-short">${esc(l.short)}</span><div class="lr-long">${esc(l.long || l.address || '—')}</div><div class="lr-code">${l.code ? esc(l.code) : '<span class="neg">no barcode</span>'}</div></span>
         <span class="count-badge">${l.count ?? 0}<small>items</small></span>${icon('chevron')}
       </a>`).join('')}</div>` : `<div class="card empty">${S.locations.length ? 'No matches.' : 'No locations yet. Add your first one above.'}</div>`;
   };
@@ -913,10 +920,10 @@ async function viewLocationDetail(root, short) {
   $('#pageTitle').textContent = l.short;
   root.innerHTML = `
     <div class="view-head"><div class="ic">${icon('locations')}</div><div><h1>${esc(l.short)}</h1><p>${esc(l.long || 'No long name')}</p></div></div>
-    <div class="barcode-card">${l.upc ? `<img src="${barcodeUrl(l.upc)}" alt="Barcode ${esc(l.upc)}"><div class="bc-name">${esc(l.short)}</div>${l.long ? `<div class="bc-long">${esc(l.long)}</div>` : ''}` : '<div class="bc-empty">No barcode yet — tap Edit to scan or generate one.</div>'}</div>
-    <div class="btn-row" style="margin-top:12px">${l.upc ? `<button class="btn" id="print">${icon('print')}Print label</button>` : ''}<a class="btn" href="#/locations/${encodeURIComponent(l.short)}/edit">${icon('edit')}Edit</a></div>
+    <div class="barcode-card">${l.code ? `<img src="${barcodeUrl(l.code)}" alt="Barcode ${esc(l.code)}"><div class="bc-name">${esc(l.short)}</div>${l.long ? `<div class="bc-long">${esc(l.long)}</div>` : ''}` : '<div class="bc-empty">No barcode yet — tap Edit to scan or generate one.</div>'}</div>
+    <div class="btn-row" style="margin-top:12px">${l.code ? `<button class="btn" id="print">${icon('print')}Print label</button>` : ''}<a class="btn" href="#/locations/${encodeURIComponent(l.short)}/edit">${icon('edit')}Edit</a></div>
     <div class="card" style="margin-top:12px"><div class="facts">
-      <div class="fact"><div class="k">UPC</div><div class="v mono" style="font-size:14px">${esc(l.upc || '—')}</div></div>
+      <div class="fact"><div class="k">Barcode · Code 128</div><div class="v mono" style="font-size:14px">${esc(l.code || '—')}</div></div>
       <div class="fact"><div class="k">Items here</div><div class="v">${l.count ?? 0}</div></div>
       <div class="fact wide"><div class="k">Address</div><div class="v" style="white-space:normal;font-weight:500;font-size:14px">${esc(l.address || '—')}</div></div>
       ${l.notes ? `<div class="fact wide"><div class="k">Notes</div><div class="v" style="white-space:normal;font-weight:500;font-size:14px">${esc(l.notes)}</div></div>` : ''}
@@ -938,7 +945,7 @@ async function viewLocationDetail(root, short) {
 }
 
 function printLabels(list) {
-  $('#printArea').innerHTML = list.map(l => `<div class="label"><img src="${barcodeUrl(l.upc)}" alt=""><div class="ln">${esc(l.short)}</div>${l.long ? `<div class="ll">${esc(l.long)}</div>` : ''}</div>`).join('');
+  $('#printArea').innerHTML = list.map(l => `<div class="label"><img src="${barcodeUrl(l.code)}" alt=""><div class="ln">${esc(l.short)}</div>${l.long ? `<div class="ll">${esc(l.long)}</div>` : ''}</div>`).join('');
   const imgs = $$('#printArea img');
   Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
 }
@@ -952,15 +959,15 @@ async function viewLocationForm(root, short) {
   if (short && !l) { root.innerHTML = notice('warn', 'Location not found.'); return; }
   $('#pageTitle').textContent = l ? 'Edit ' + l.short : 'New location';
   root.innerHTML = `
-    <div class="view-head"><div class="ic">${icon(l ? 'edit' : 'plus')}</div><div><h1>${l ? 'Edit ' + esc(l.short) : 'New location'}</h1><p>Scan the label stuck on the shelf, or generate a new UPC to print.</p></div></div>
+    <div class="view-head"><div class="ic">${icon(l ? 'edit' : 'plus')}</div><div><h1>${l ? 'Edit ' + esc(l.short) : 'New location'}</h1><p>Scan the Code 128 label stuck on the shelf, or generate a new one to print.</p></div></div>
     <form class="card panel" id="locForm" autocomplete="off">
       <label class="field"><span>Short name *</span><input id="fShort" maxlength="24" autocapitalize="characters" placeholder="A-01" value="${esc(l ? l.short : '')}" required></label>
       <label class="field"><span>Long name</span><input id="fLong" placeholder="Aisle A · Shelf 1" value="${esc(l ? l.long : '')}"></label>
-      <div class="field"><span>Barcode (UPC)</span>
-        <div class="loc-pick"><input class="input mono" id="fUpc" inputmode="numeric" placeholder="Scan or generate" value="${esc(l ? l.upc : '')}">
+      <div class="field"><span>Barcode (Code 128)</span>
+        <div class="loc-pick"><input class="input mono" id="fCode" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="LOC00001" value="${esc(l ? l.code : '')}">
         <button type="button" class="btn" id="fScan" aria-label="Scan barcode">${icon('scan')}</button>
-        <button type="button" class="btn" id="fGen" aria-label="Generate a new UPC">${icon('wand')}</button></div>
-        <p class="hint">Scan button: use a label already on the shelf. Wand: create a new UPC to print.</p></div>
+        <button type="button" class="btn" id="fGen" aria-label="Generate a new barcode">${icon('wand')}</button></div>
+        <p class="hint">Scan button: use a Code 128 label already on the shelf. Wand: create the next LOC number to print.</p></div>
       <div class="barcode-card" id="preview" style="margin-bottom:14px"></div>
       <label class="field"><span>Address</span><textarea id="fAddr" placeholder="Street, city — where this location physically is">${esc(l ? l.address : '')}</textarea></label>
       <label class="field"><span>Notes</span><input id="fNotes" value="${esc(l ? l.notes : '')}"></label>
@@ -968,33 +975,38 @@ async function viewLocationForm(root, short) {
       <button class="btn btn-primary btn-lg btn-block" id="save" type="submit">${icon('check')}${l ? 'Save changes' : 'Add location'}</button>
       ${l ? `<button class="btn btn-ghost btn-block" type="button" id="del" style="margin-top:10px">${icon('dispose')}Delete location</button>` : ''}
     </form>`;
-  const upc = $('#fUpc'), prev = $('#preview');
+  const codeIn = $('#fCode'), prev = $('#preview');
   let t;
   const drawPreview = () => {
     clearTimeout(t);
     t = setTimeout(() => {
-      const v = upc.value.trim();
+      const v = codeIn.value.trim();
       prev.innerHTML = v ? `<img src="${barcodeUrl(v)}" alt="Barcode preview"><div class="bc-name">${esc($('#fShort').value.trim() || '—')}</div>` : '<div class="bc-empty">Barcode preview</div>';
     }, 250);
   };
-  upc.oninput = drawPreview; $('#fShort').oninput = drawPreview; drawPreview();
+  codeIn.oninput = drawPreview; $('#fShort').oninput = drawPreview; drawPreview();
   $('#fScan').onclick = async () => {
     const res = await scanCode({ kind: 'location', title: 'Scan location label', hint: 'Scan the barcode stuck on this location',
-      validate: c => { const o = locByCode(c); return o && (!l || o.short !== l.short) ? `Already used by ${o.short}` : true; } });
-    if (res?.code) { upc.value = /^0\d{12}$/.test(res.code) ? res.code.slice(1) : res.code; drawPreview(); toast('Barcode set'); }
-    else if (res?.type) upc.focus();
+      validate: c => {
+        if (isAuctionId(c)) return `That’s Auction ID ${c} — scan the location’s label.`;
+        const o = locByCode(c); return o && (!l || o.short !== l.short) ? `Already used by ${o.short}` : true;
+      } });
+    if (res?.code) { codeIn.value = res.code; drawPreview(); toast('Barcode set'); }
+    else if (res?.type) codeIn.focus();
   };
   $('#fGen').onclick = async () => {
     const btn = $('#fGen'); btn.disabled = true;
-    try { const r = await call('nextUpc'); upc.value = r.upc; drawPreview(); toast('New UPC ' + r.upc); }
+    try { const r = await call('nextCode'); codeIn.value = r.code; drawPreview(); toast('New barcode ' + r.code); }
     catch (e) { toast(e.message, true); }
     finally { btn.disabled = false; }
   };
   $('#locForm').onsubmit = async e => {
     e.preventDefault();
     const btn = $('#save');
-    const payload = { original: l ? l.short : '', short: $('#fShort').value.trim(), long: $('#fLong').value.trim(), upc: upc.value.trim(), address: $('#fAddr').value.trim(), notes: $('#fNotes').value.trim() };
+    const payload = { original: l ? l.short : '', short: $('#fShort').value.trim(), long: $('#fLong').value.trim(), code: codeIn.value.trim(), address: $('#fAddr').value.trim(), notes: $('#fNotes').value.trim() };
     if (!payload.short) return toast('Short name is required.', true);
+    if (isAuctionId(payload.code)) return toast('A plain 5–12 digit number reads as an Auction ID. Use something like LOC00001.', true);
+    if (/[^\x20-\x7e]/.test(payload.code)) return toast('Code 128 labels can only use plain letters, digits and symbols.', true);
     busyBtn(btn, true, 'Saving…');
     try {
       const r = await call('locationSave', payload);

@@ -1,11 +1,11 @@
 // Full-screen camera scanner. Native BarcodeDetector where it exists (Android Chrome),
 // ZXing WebAssembly fallback elsewhere (iPhone) — same approach as the Slibuy receiving log.
-import { icon } from './icons.js?v=1.1.0';
+import { icon } from './icons.js?v=1.2.0';
 
 const POLYFILL = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/es/ponyfill.js';
 export const FORMATS = {
   item: ['code_128'],
-  location: ['upc_a', 'upc_e', 'ean_13', 'ean_8', 'code_128', 'code_39', 'qr_code', 'itf']
+  location: ['code_128']
 };
 
 const $ = id => document.getElementById(id);
@@ -36,7 +36,7 @@ function getDetector(formats) {
   detectors.set(key, p);
   return p;
 }
-export const warmUp = () => { getDetector(FORMATS.item).catch(() => {}); };
+export const warmUp = () => { getDetector(FORMATS.item).catch(() => {}); };  // item + location use the same Code 128 reader
 
 /* ---------------- feedback ---------------- */
 let audioCtx;
