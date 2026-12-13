@@ -1,7 +1,7 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.0.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.0.0';
-import { scanCode, warmUp } from './scanner.js?v=1.0.0';
+import { icon } from './icons.js?v=1.1.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.1.0';
+import { scanCode, warmUp } from './scanner.js?v=1.1.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -44,11 +44,12 @@ const STATUS_CLASS = s => 'st-' + (s ? s.replace(/\s/g, '') : 'NotAdded');
 const statusChip = s => `<span class="chip ${STATUS_CLASS(s)}">${esc(s || 'Not Added')}</span>`;
 
 /* =============================== app state =============================== */
-const S = { user: null, locations: store.get('locations', []), locAt: 0, viewToken: 0 };
+const S = { user: null, locations: store.get('locations', []), locAt: 0, viewToken: 0, inv: null, invAt: 0 };
 
 const ROUTES = {
   home: { title: 'Home', icon: 'home', render: viewHome },
   lookup: { section: 'WMS', title: 'Look up', icon: 'search', desc: 'sliBuy details + inventory status', render: (r, a) => viewFlow(r, 'lookup', a) },
+  inventory: { section: 'WMS', title: 'Inventory', icon: 'inventory', desc: 'Browse the Inventory tab by status', render: viewInventory },
   receive: { section: 'WMS', title: 'Receive', icon: 'receive', desc: 'Add to inventory · optional location', render: (r, a) => viewFlow(r, 'receive', a) },
   move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Change an item’s location', render: (r, a) => viewFlow(r, 'move', a) },
   dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a) => viewFlow(r, 'dispose', a) },
@@ -319,7 +320,7 @@ async function viewHome(root) {
       <div class="stat"><div class="k">Listed</div><div class="v">${s.counts.Listed}</div><div class="s">${s.counts.Stocked} stocked</div></div>
       <div class="stat"><div class="k">Gross · 7d</div><div class="v">${moneyShort(wk.gross)}</div><div class="s">${wk.sold || 0} sold · ${wk.scrapped || 0} scrapped</div></div>
       <div class="stat"><div class="k">Net · 7d</div><div class="v ${wk.net < 0 ? 'neg' : wk.net > 0 ? 'pos' : ''}">${moneyShort(wk.net)}</div><div class="s">after ${moneyShort(wk.cogs)} cost</div></div>`;
-    $$('#stats .stat').forEach((el, i) => { el.style.cursor = 'pointer'; el.onclick = () => go(i < 2 ? 'locations' : 'sales'); });
+    $$('#stats .stat').forEach((el, i) => { el.style.cursor = 'pointer'; el.onclick = () => go(['inventory/Stocked', 'inventory/Listed', 'sales', 'sales'][i]); });
     if (s.unassigned) $('#homeNotice').innerHTML = `<div style="margin-top:12px">${notice('warn', `<b>${s.unassigned}</b> item${s.unassigned === 1 ? ' has' : 's have'} no location. Use <a href="#/move">Move</a> to shelve ${s.unassigned === 1 ? 'it' : 'them'}.`)}</div>`;
     $('#feed').innerHTML = s.recent.length ? `<ul class="feed">${s.recent.map(feedRow).join('')}</ul>` : '<div class="empty">No activity yet. Receive your first item to get started.</div>';
   } catch (e) {
@@ -443,7 +444,7 @@ function viewFlow(root, kind, argId) {
       if (stale(token)) return;
       const before = st.data.item;
       st.data = { ...st.data, item: res.item || st.data.item };
-      if (action !== 'lookup') S.locAt = 0; // counts changed
+      if (action !== 'lookup') { S.locAt = 0; S.invAt = 0; } // counts changed
       navigator.vibrate?.(40);
       lastDone = st.data.id;
       renderItem(doneCard(action, st.data, before, res));
@@ -732,6 +733,144 @@ function amountPanel(panel, st, { submit }, kind) {
   };
 }
 
+/* =============================== INVENTORY =============================== */
+const INV_TABS = ['Stocked', 'Listed', 'Sold', 'Destroyed', 'Scrapped', 'All'];
+const INV_SORTS = [
+  ['updated', 'Recently updated'], ['received_new', 'Newest received'], ['received_old', 'Oldest received'],
+  ['closed', 'Recently closed'], ['price', 'Purchase price, high → low'], ['msrp', 'MSRP, high → low'], ['location', 'Location A → Z']
+];
+const fmtDay = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() !== new Date().getFullYear() ? { year: '2-digit' } : {}) }) : ''; };
+
+async function loadInventory(force = false) {
+  if (!force && S.inv && Date.now() - S.invAt < 30000) return S.inv;
+  S.inv = await call('inventory', { status: 'All' });
+  S.invAt = Date.now();
+  return S.inv;
+}
+
+function viewInventory(root, statusArg) {
+  const token = current();
+  const f = { status: INV_TABS.includes(statusArg) ? statusArg : 'Stocked', q: '', loc: '', sort: store.get('invSort', 'updated'), shown: 50 };
+  root.innerHTML = `
+    <div class="view-head"><div class="ic">${icon('inventory')}</div><div><h1>Inventory</h1><p>Everything on the sheet’s Inventory tab.</p></div>
+      <span class="spacer"></span><button class="icon-btn" id="invRefresh" aria-label="Refresh">${icon('refresh')}</button></div>
+    <div class="fchips" id="invTabs" role="tablist" aria-label="Status"></div>
+    <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input class="input" id="invQ" type="search" placeholder="Search title, Auction ID, location" aria-label="Search inventory" autocomplete="off" enterkeyhint="search"></div>
+    <div class="inv-filters">
+      <select class="input" id="invLoc" aria-label="Location"></select>
+      <select class="input" id="invSort" aria-label="Sort">${INV_SORTS.map(([k, t]) => `<option value="${k}" ${k === f.sort ? 'selected' : ''}>${t}</option>`).join('')}</select>
+    </div>
+    <div class="inv-sum" id="invSum"></div>
+    <div id="invList">${skeleton(5, 70)}</div>`;
+
+  const tabs = $('#invTabs'), list = $('#invList'), sum = $('#invSum'), locSel = $('#invLoc');
+
+  function drawTabs() {
+    const c = (S.inv && S.inv.counts) || {};
+    tabs.innerHTML = INV_TABS.map(t => `<button role="tab" class="fchip ${t === f.status ? 'on' : ''}" aria-selected="${t === f.status}" data-s="${t}">${t}${c[t] !== undefined ? `<b>${c[t]}</b>` : ''}</button>`).join('');
+    $$('.fchip', tabs).forEach(b => b.onclick = () => {
+      f.status = b.dataset.s; f.shown = 50;
+      history.replaceState(null, '', '#/inventory/' + f.status);   // keep the filter in the address without adding history
+      drawTabs(); draw();
+      b.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    });
+  }
+
+  function drawLocations() {
+    const names = new Set(S.locations.map(l => l.short));
+    (S.inv ? S.inv.items : []).forEach(it => { if (it.location) names.add(it.location); });
+    const sorted = [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
+    locSel.innerHTML = `<option value="">All locations</option><option value="__none">No location</option>` +
+      sorted.map(n => `<option value="${esc(n)}" ${n === f.loc ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    if (f.loc === '__none') locSel.value = '__none';
+  }
+
+  const by = {
+    updated: (a, b) => String(b.updated).localeCompare(String(a.updated)),
+    received_new: (a, b) => String(b.received).localeCompare(String(a.received)),
+    received_old: (a, b) => (a.received ? 0 : 1) - (b.received ? 0 : 1) || String(a.received).localeCompare(String(b.received)),
+    closed: (a, b) => String(b.closed).localeCompare(String(a.closed)),
+    price: (a, b) => (isNum(b.purchasePrice) ? b.purchasePrice : -1) - (isNum(a.purchasePrice) ? a.purchasePrice : -1),
+    msrp: (a, b) => (isNum(b.msrp) ? b.msrp : -1) - (isNum(a.msrp) ? a.msrp : -1),
+    location: (a, b) => (a.location ? 0 : 1) - (b.location ? 0 : 1) || a.location.localeCompare(b.location, undefined, { numeric: true, sensitivity: 'base' })
+  };
+
+  function filtered() {
+    const q = f.q.toLowerCase();
+    return S.inv.items.filter(it =>
+      (f.status === 'All' || it.status === f.status) &&
+      (!f.loc || (f.loc === '__none' ? !it.location : it.location.toLowerCase() === f.loc.toLowerCase())) &&
+      (!q || [it.id, it.title, it.location, it.condition, it.status].join(' ').toLowerCase().includes(q))
+    ).sort((a, b) => (by[f.sort] || by.updated)(a, b) || String(b.updated).localeCompare(String(a.updated)));
+  }
+
+  function draw() {
+    if (!S.inv) return;
+    const rows = filtered();
+    const add = k => rows.reduce((t, it) => t + (isNum(it[k]) ? Number(it[k]) : 0), 0);
+    const closedView = ['Sold', 'Destroyed', 'Scrapped'].includes(f.status);
+    const parts = [`<b>${rows.length}</b> item${rows.length === 1 ? '' : 's'}`];
+    if (closedView) {
+      const sold = add('soldPrice'), cost = add('purchasePrice'), n = Math.round((sold - cost) * 100) / 100;
+      parts.push(`${compact(sold)} ${f.status === 'Scrapped' ? 'scrap' : 'sold'}`, `net <span class="${n < 0 ? 'neg' : n > 0 ? 'pos' : ''}">${n < 0 ? '−' : n > 0 ? '+' : ''}${compact(Math.abs(n))}</span>`);
+    } else {
+      parts.push(`${compact(add('purchasePrice'))} paid`, `${compact(add('msrp'))} MSRP`);
+      const none = rows.filter(it => !it.location && !CLOSED.includes(it.status)).length;
+      if (none && f.loc !== '__none') parts.push(`<span class="warn-t">${none} no location</span>`);
+    }
+    sum.innerHTML = parts.join(' · ');
+    if (!rows.length) {
+      const any = f.q || f.loc;
+      list.innerHTML = `<div class="card empty">${any ? 'Nothing matches these filters.' : f.status === 'Stocked' ? 'Nothing stocked right now. <a href="#/receive">Receive</a> an item to see it here.' : `No ${f.status === 'All' ? '' : esc(f.status.toLowerCase()) + ' '}items.`}</div>`;
+      return;
+    }
+    list.innerHTML = `<div class="card"><ul class="mini-list inv">${rows.slice(0, f.shown).map(it => invRow(it, f.status === 'All')).join('')}</ul></div>` +
+      (rows.length > f.shown ? `<button class="btn btn-block" id="invMore" style="margin-top:10px">Show ${Math.min(50, rows.length - f.shown)} more · ${rows.length - f.shown} left</button>` : '');
+    const more = $('#invMore');
+    if (more) more.onclick = () => { f.shown += 50; draw(); };
+  }
+
+  let qt;
+  $('#invQ').oninput = e => { clearTimeout(qt); qt = setTimeout(() => { f.q = e.target.value.trim(); f.shown = 50; draw(); }, 150); };
+  locSel.onchange = () => { f.loc = locSel.value; f.shown = 50; draw(); };
+  $('#invSort').onchange = e => { f.sort = e.target.value; store.set('invSort', f.sort); draw(); };
+
+  async function refresh(force) {
+    const btn = $('#invRefresh');
+    btn.classList.add('spinning');
+    try {
+      await Promise.all([loadInventory(force), loadLocations().catch(() => {})]);
+      if (stale(token)) return;
+      drawTabs(); drawLocations(); draw();
+    } catch (e) {
+      if (!stale(token)) list.innerHTML = notice('err', esc(e.message)) + `<button class="btn btn-block" style="margin-top:10px" id="invRetry">${icon('refresh')}Try again</button>`;
+      const r = $('#invRetry'); if (r) r.onclick = () => refresh(true);
+    } finally { btn.classList.remove('spinning'); }
+  }
+  $('#invRefresh').onclick = () => refresh(true);
+  drawTabs();
+  if (S.inv) { drawLocations(); draw(); }   // show the cached list at once, then refresh
+  refresh(false);
+}
+
+function invRow(it, showStatus) {
+  const closed = CLOSED.includes(it.status);
+  const where = it.location ? esc(it.location) : closed ? '' : '<span class="warn-t">No location</span>';
+  const when = closed ? (it.closed ? `${esc(it.status)} ${fmtDay(it.closed)}` : esc(it.status))
+    : it.status === 'Listed' ? `Listed${isNum(it.listPrice) ? ' at ' + money(it.listPrice) : ''}`
+    : it.received ? `Received ${fmtDay(it.received)}` : '';
+  const net = isNum(it.net) ? Number(it.net) : null;
+  const right = closed
+    ? `${money(it.soldPrice)}<small class="${net < 0 ? 'neg' : net > 0 ? 'pos' : 'dim'}">${net === null ? 'net —' : 'net ' + signed(net)}</small>`
+    : `${money(it.purchasePrice)}<small class="dim">${isNum(it.msrp) ? 'MSRP ' + compact(it.msrp) : 'paid'}</small>`;
+  return `<li><a href="#/lookup/${esc(it.id)}">
+    <span class="mp">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
+    <span class="mt"><div>${esc(it.title || 'Auction ' + it.id)}</div>
+      <div>${showStatus ? `<span class="chip mini ${STATUS_CLASS(it.status)}">${esc(it.status || 'Blank')}</span> ` : ''}#${esc(it.id)}${where ? ' · ' + where : ''}${when ? ' · ' + when : ''}</div></span>
+    <span class="mv">${right}</span></a></li>`;
+}
+
 /* =============================== LOCATIONS =============================== */
 function viewLocations(root, a, b) {
   if (a === 'new') return viewLocationForm(root, null);
@@ -859,7 +998,7 @@ async function viewLocationForm(root, short) {
     busyBtn(btn, true, 'Saving…');
     try {
       const r = await call('locationSave', payload);
-      S.locations = r.locations; S.locAt = Date.now(); store.set('locations', S.locations);
+      S.locations = r.locations; S.locAt = Date.now(); S.invAt = 0; store.set('locations', S.locations);
       toast(l ? 'Saved' : 'Location added');
       go('locations/' + encodeURIComponent(r.location.short));
     } catch (ex) { busyBtn(btn, false); $('#panelErr').innerHTML = notice('err', esc(ex.message)); }

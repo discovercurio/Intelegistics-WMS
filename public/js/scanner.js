@@ -1,6 +1,6 @@
 // Full-screen camera scanner. Native BarcodeDetector where it exists (Android Chrome),
 // ZXing WebAssembly fallback elsewhere (iPhone) — same approach as the Slibuy receiving log.
-import { icon } from './icons.js?v=1.0.0';
+import { icon } from './icons.js?v=1.1.0';
 
 const POLYFILL = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/es/ponyfill.js';
 export const FORMATS = {

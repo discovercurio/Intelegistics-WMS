@@ -331,6 +331,24 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .mini-list .mv small { display: block; font-weight: 600; font-size: 12px; }
 .empty { padding: 26px 16px; text-align: center; color: var(--dim); font-size: 14px; }
 
+/* ---------------- inventory ---------------- */
+.fchips { display: flex; gap: 8px; overflow-x: auto; margin: 0 -16px 12px; padding: 2px 16px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.fchips::-webkit-scrollbar { display: none; }
+.fchip { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-weight: 700; font-size: 14.5px; white-space: nowrap; }
+.fchip b { min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: inline-grid; place-items: center; background: var(--surface-3); color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fchip.on { background: var(--red); border-color: var(--red); color: #fff; }
+.fchip.on b { background: rgba(255,255,255,.22); color: #fff; }
+.inv-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.inv-filters select { min-height: 46px; font-size: 15px; }
+.inv-sum { font-size: 13.5px; color: var(--muted); margin: 0 2px 10px; }
+.inv-sum b { color: var(--text); }
+.warn-t { color: var(--amber); }
+.chip.mini { height: 19px; font-size: 10.5px; padding: 0 7px; vertical-align: 1px; }
+.mini-list.inv .mt div + div { line-height: 1.4; margin-top: 1px; }
+.icon-btn.spinning svg { animation: spin .8s linear infinite; }
+select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%239aa8bb' stroke-width='2.4' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
+.view-head .icon-btn { flex: none; color: var(--muted); }
+
 /* ---------------- sales ---------------- */
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; gap: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-soft); margin-bottom: 14px; }
 .seg button { min-height: 42px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 15px; }
