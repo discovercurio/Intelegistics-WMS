@@ -380,6 +380,12 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .scanner.reading .scan-guide i { border-color: #fbbf24; }
 #scanRead { width: 100%; }
 
+.trace { padding: 0; overflow: hidden; }
+.trace summary { padding: 12px 14px; cursor: pointer; color: var(--muted); font-size: 14px; font-weight: 600; }
+.trace pre { margin: 0 14px 10px; padding: 10px; border-radius: 10px; background: var(--bg-deep); border: 1px solid var(--line); font: 12px/1.45 var(--mono);
+  color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
+.trace .btn { margin: 0 14px 14px; }
+
 /* ---------------- sales ---------------- */
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; gap: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-soft); margin-bottom: 14px; }
 .seg button { min-height: 42px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 15px; }

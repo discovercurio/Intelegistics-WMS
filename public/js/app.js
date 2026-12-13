@@ -1,8 +1,8 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.3.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.3.0';
-import { scanCode, warmUp } from './scanner.js?v=1.3.0';
-import { prepareOcr, ocrState } from './ocr.js?v=1.3.0';
+import { icon } from './icons.js?v=1.3.2';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.3.2';
+import { scanCode, warmUp } from './scanner.js?v=1.3.2';
+import { prepareOcr, ocrState } from './ocr.js?v=1.3.2';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -590,6 +590,23 @@ function ext(d) {
 }
 const snapshotOf = d => ext(d).snapshot;
 
+/** When Home Depot doesn't return a product: exactly what it answered, with a Copy button (to troubleshoot). */
+function hdDetails(d) {
+  const h = d.hd;
+  if (!h || h.found || !Array.isArray(h.trace)) return '';
+  const lines = h.trace.map((t, i) => `${i + 1}. ${t.step}${t.url ? ' GET ' + t.url : ''}${t.status ? ' → HTTP ' + t.status : ''}${t.location ? ' → ' + t.location : ''}` +
+    `${t.title ? ' “' + t.title + '”' : ''}${t.bytes ? ' (' + t.bytes + ' bytes)' : ''}${t.akamai ? ' [Akamai]' : ''}${t.note ? ' — ' + t.note : ''}${t.error ? ' — ' + t.error : ''}`);
+  const last = [...h.trace].reverse().find(t => t.snippet);
+  const text = [`Home Depot lookup for ${h.sku} at ${h.checkedAt}${h.ranFrom ? ' from Vercel ' + h.ranFrom : ''}`, h.error ? 'Result: ' + h.error : 'Result: no product found', ...lines, last ? '\nStart of the last page:\n' + last.snippet : ''].join('\n');
+  return `<details class="card trace"><summary>What Home Depot sent back</summary><pre>${esc(text)}</pre><button type="button" class="btn btn-sm" data-copy>${icon('check')}Copy</button></details>`;
+}
+function wireCopy(root) {
+  $$('[data-copy]', root).forEach(b => b.onclick = async () => {
+    const t = b.previousElementSibling.textContent;
+    try { await navigator.clipboard.writeText(t); toast('Copied'); } catch { toast('Couldn’t copy — select the text instead', true); }
+  });
+}
+
 function sliLine(s) {
   if (!s) return { label: 'sliBuy', value: '—', sub: '' };
   if (s.ok === false) return { label: 'sliBuy', value: 'Unavailable', sub: 'couldn’t reach sliBuy' };
@@ -666,9 +683,11 @@ const PANELS = {
     const acts = [['receive', 'Receive'], ['move', 'Move'], ['list', 'List'], ['sell', 'Sell'], ['scrap', 'Scrap'], ['dispose', 'Dispose']];
     const primary = !it ? 'receive' : '';
     const hist = d.history || [];
-    const warnHtml = !e.ok ? notice('warn', e.blocked
+    const warnHtml = (!e.ok ? notice('warn', e.blocked
       ? 'Home Depot blocked the lookup from the server, so there are no details. You can still receive it by SKU.'
-      : `Couldn’t reach ${e.source}: ${esc(e.error)}`) + '<div style="height:12px"></div>' : '';
+      : `Couldn’t reach ${e.source}: ${esc(e.error)}`) + '<div style="height:12px"></div>'
+      : !e.found && e.source === 'Home Depot' ? notice('warn', `Home Depot didn’t return a product for <b>${esc(d.id)}</b>. Check the number against the label.`) + '<div style="height:12px"></div>' : '')
+      + (hdDetails(d) ? hdDetails(d) + '<div style="height:12px"></div>' : '');
     panel.innerHTML = `${warnHtml}
       <div class="card pad"><h3>Next step</h3><div class="actions-grid">${acts.map(([k, t]) =>
         `<a class="btn ${k === primary ? 'btn-primary' : ''}" href="#/${k}/${d.id}">${icon(ROUTES[k].icon)}${t}</a>`).join('')}</div></div>
@@ -676,6 +695,7 @@ const PANELS = {
       <div class="card">${hist.length ? `<ul class="timeline">${hist.map(h => `<li class="${h.result && h.result !== 'OK' ? 'err' : ''}"><b>${esc(h.action)}</b> · ${esc(h.user || '—')} <span class="when">${fmtWhen(h.at)}</span>
         <div class="dim" style="font-size:13px">${esc([h.from && h.to ? `${h.from} → ${h.to}` : h.to ? '→ ' + h.to : '', isNum(h.amount) ? money(h.amount) : '', h.result && h.result !== 'OK' ? h.details : ''].filter(Boolean).join(' · '))}</div></li>`).join('')}</ul>`
         : '<div class="empty">No history for this item yet.</div>'}</div>`;
+    wireCopy(panel);
   },
 
   receive(panel, st, { submit }) {
@@ -688,17 +708,21 @@ const PANELS = {
     const cond = hd ? conditionPicker('recvCond', (it && it.condition) || (keepCond ? store.get('sticky.hdCondition', '') : ''), 'Condition *') : null;
     const sliPrice = !hd && e.found && isNum(e.price) ? Number(e.price) : null;
     const prefill = it && isNum(it.purchasePrice) ? it.purchasePrice : e.winningBid;
+    const manual = hd && !e.found && (!it || !it.title);   // no Home Depot details: let them be typed in
     const warn = [];
     if (it && !CLOSED.includes(it.status)) warn.push(notice('warn', `Already <b>${esc(it.status)}</b>${it.location ? ' at <b>' + esc(it.location) + '</b>' : ''}${it.received ? ` · received ${fmtWhen(it.received)}${it.receivedBy ? ' by ' + esc(it.receivedBy) : ''}` : ''}. Saving updates its location${hd ? ' and condition' : ' and price'}.`));
     if (it && CLOSED.includes(it.status)) warn.push(notice('warn', `This item is <b>${esc(it.status)}</b>${isNum(it.soldPrice) ? ' (' + money(it.soldPrice) + ')' : ''}. Receiving it again puts it back in stock and clears the sale.`));
     if (e.live) warn.push(notice('info', `This auction is still live on sliBuy (current bid ${money(e.price)}). Enter what you actually paid.`));
     if (!e.found && e.ok && !it) warn.push(notice('warn', hd ? 'Home Depot doesn’t know this SKU. Check the number — you can still receive it.' : 'sliBuy didn’t return this auction. Check the ID — you can still receive it.'));
-    if (!e.ok && !it) warn.push(notice('warn', hd && e.blocked ? 'Home Depot blocked the lookup from the server, so the title and photo will be blank. You can still receive it by SKU.' : `Couldn’t reach ${e.source} — you can still receive it.`));
+    if (!e.ok && !it) warn.push(notice('warn', hd && e.blocked ? 'Home Depot refused the lookup from the server. Tap <b>Open on Home Depot</b> above and type the title and price below, or leave them blank.' : `Couldn’t reach ${e.source} — you can still receive it.`));
+    if (hdDetails(d)) warn.push(hdDetails(d));
     panel.innerHTML = `${warn.join('<div style="height:10px"></div>')}${warn.length ? '<div style="height:12px"></div>' : ''}
       <form class="card panel" id="recvForm" autocomplete="off">
         ${pick.html}
         <label class="check" style="margin:-6px 0 12px"><input type="checkbox" id="keepLoc" ${keep ? 'checked' : ''}>Keep this location for the next item</label>
         ${hd ? `${cond.html}<label class="check" style="margin:-6px 0 12px"><input type="checkbox" id="keepCond" ${keepCond ? 'checked' : ''}>Keep this condition for the next item</label>
+          ${manual ? `<label class="field"><span>Title (optional)</span><input id="hdTitle" maxlength="200" placeholder="From the Home Depot page" autocapitalize="sentences"></label>
+          <label class="field"><span>Home Depot price → MSRP (optional)</span><div class="money-input"><input id="hdMsrp" inputmode="decimal" placeholder="0.00"></div></label>` : ''}
           <p class="hint" style="margin:-4px 0 14px">Purchase price stays blank for Home Depot items. The Home Depot price${isNum(e.msrp) ? ` (${money(e.msrp)})` : ''} goes in MSRP.</p>`
         : `<label class="field"><span>Purchase price</span><div class="money-input"><input id="price" inputmode="decimal" placeholder="0.00" value="${isNum(prefill) ? Number(prefill).toFixed(2) : ''}"></div>
           <p class="hint">${sliPrice !== null ? `sliBuy ${e.status === 'sold' ? 'winning bid' : 'price'}: ${money(sliPrice)}` : 'No sliBuy price found.'}</p></label>`}
@@ -706,6 +730,7 @@ const PANELS = {
         <div id="panelErr"></div>
         <button class="btn btn-primary btn-lg btn-block" id="go" type="submit"></button>
       </form>`;
+    wireCopy(panel);
     const goBtn = $('#go'), sel = () => $('#recvLoc').value;
     const label = () => { goBtn.innerHTML = icon('receive') + (it && !CLOSED.includes(it.status) ? 'Update' : 'Receive') + (sel() ? ' → ' + esc(sel()) : ''); };
     pick.wire(panel, () => { label(); if ($('#keepLoc').checked) store.set('sticky.receive', sel()); });
@@ -724,6 +749,11 @@ const PANELS = {
         if (!c) { toast('Pick the condition.', true); $('#recvCond').focus(); return; }
         if ($('#keepCond').checked) store.set('sticky.hdCondition', c);
         payload.condition = c;
+        if (manual) {
+          const title = $('#hdTitle').value.trim(), msrp = parseMoney($('#hdMsrp').value);
+          if (Number.isNaN(msrp) || (msrp !== null && msrp < 0)) return toast('Price must be a number.', true);
+          payload.item = { source: 'Home Depot', ...(title ? { title } : {}), ...(msrp !== null ? { msrp } : {}) };
+        }
       } else {
         const price = parseMoney($('#price').value);
         if (Number.isNaN(price) || (price !== null && price < 0)) return toast('Purchase price must be a number.', true);
