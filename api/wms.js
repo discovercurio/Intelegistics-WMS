@@ -25,6 +25,7 @@ module.exports = async function handler(req, res) {
     if (!ACTIONS.has(action)) throw new HttpError(400, 'Unknown action.');
     const data = body.data && typeof body.data === 'object' ? body.data : {};
     const ctx = context(req, user, body);
+    if (data.bulk === true) ctx.source = 'Bulk';   // Log tab shows these came from Admin › Bulk receive
 
     if (action === 'lookup') return send(res, 200, { ok: true, data: await lookup(data, ctx) });
 

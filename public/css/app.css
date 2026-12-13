@@ -386,6 +386,38 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
   color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
 .trace .btn { margin: 0 14px 14px; }
 
+/* ---------------- bulk receive ---------------- */
+.bulk-text { font: 14px/1.45 var(--mono); min-height: 170px; }
+.bulk-parse { margin-top: -6px; line-height: 1.5; }
+.bulk-parse .i { width: 15px; height: 15px; vertical-align: -2px; color: var(--amber); }
+.bulk-parse details { margin-top: 4px; }
+.bulk-parse summary { cursor: pointer; color: var(--muted); }
+.bulk-parse ul { margin: 6px 0 0; padding-left: 18px; font: 12px/1.5 var(--mono); color: var(--dim); }
+.bulk-head .notice { margin-bottom: 12px; }
+.bulk-bar { height: 8px; border-radius: 99px; background: var(--bg-deep); border: 1px solid var(--line-soft); overflow: hidden; }
+.bulk-bar i { display: block; height: 100%; width: 0; background: var(--red); border-radius: 99px; transition: width .3s ease; }
+.bulk-counts { margin-top: 10px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bulk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.bulk-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
+.bulk-list li { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line-soft); }
+.bulk-list li:first-child { border-top: 0; }
+.bulk-list .bi { width: 24px; height: 24px; flex: none; display: grid; place-items: center; }
+.bulk-list .bi .i { width: 20px; height: 20px; }
+.bulk-list .bt { flex: 1; min-width: 0; font-size: 14px; }
+.bulk-list .bt b { font-family: var(--mono); font-weight: 700; }
+.bulk-list .bt .l1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bulk-list .bt .ttl { color: var(--muted); }
+.bulk-list .bt small { display: block; color: var(--dim); font-size: 12.5px; margin-top: 1px; }
+.bulk-list .bl { color: var(--dim); display: grid; place-items: center; width: 32px; height: 32px; }
+.bulk-list .bl .i { width: 18px; height: 18px; }
+.bulk-list li.wait { opacity: .55; }
+.bulk-list li.received .bi { color: var(--green); }
+.bulk-list li.moved .bi { color: var(--blue); }
+.bulk-list li.skipped .bi { color: var(--dim); }
+.bulk-list li.attention .bi, .bulk-list li.attention small { color: var(--amber); }
+.bulk-list li.error .bi, .bulk-list li.error small { color: #f87171; }
+.spinner.sm { width: 18px; height: 18px; border-width: 2.5px; }
+
 /* ---------------- sales ---------------- */
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; gap: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-soft); margin-bottom: 14px; }
 .seg button { min-height: 42px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 15px; }

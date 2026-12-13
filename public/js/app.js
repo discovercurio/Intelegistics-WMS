@@ -1,8 +1,8 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.3.2';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.3.2';
-import { scanCode, warmUp } from './scanner.js?v=1.3.2';
-import { prepareOcr, ocrState } from './ocr.js?v=1.3.2';
+import { icon } from './icons.js?v=1.4.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.4.0';
+import { scanCode, warmUp } from './scanner.js?v=1.4.0';
+import { prepareOcr, ocrState } from './ocr.js?v=1.4.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -64,6 +64,7 @@ const ROUTES = {
   list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a, b) => viewFlow(r, 'list', a, b) },
   sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a, b) => viewFlow(r, 'sell', a, b) },
   scrap: { section: 'Market', title: 'Scrapped', icon: 'scrap', desc: 'Record a scrap amount', render: (r, a, b) => viewFlow(r, 'scrap', a, b) },
+  bulk: { section: 'Admin', title: 'Bulk receive', icon: 'bulk', desc: 'Paste Auction IDs · receive them all', render: viewBulk },
   locations: { section: 'Admin', title: 'Locations', icon: 'locations', desc: 'Add locations · set barcodes', render: viewLocations },
   sales: { section: 'Admin', title: 'Sales', icon: 'sales', desc: 'Gross & net · 7 / 30 / 90 days', render: viewSales },
   settings: { section: 'Settings', title: 'Settings', icon: 'settings', desc: 'Scanner mode: sliBuy or Home Depot', render: viewSettings }
@@ -1205,6 +1206,231 @@ async function viewLocationForm(root, short) {
 }
 
 /* =============================== SALES =============================== */
+/* =============================== BULK RECEIVE =============================== */
+/**
+ * Pasted rows (from Excel: one item per row, cells separated by tabs) -> sliBuy Auction IDs.
+ * With several columns it uses the column headed "Auction…", otherwise the column where most rows hold a
+ * 5–9 digit number. One column or a plain list: every 5–9 digit number. Home Depot SKUs are set aside.
+ */
+function parseBulk(text) {
+  const norm = c => {
+    let t = String(c || '').trim().replace(/^#/, '').replace(/\.0+$/, '');
+    if (/^\d{1,3}(,\d{3})+$/.test(t)) t = t.replace(/,/g, '');      // Excel thousands separators
+    return t;
+  };
+  const isId = t => /^\d{5,9}$/.test(t);
+  const lines = String(text || '').split(/\r?\n/).filter(l => l.trim());
+  const rows = lines.map(l => l.split('\t'));
+  const out = { ids: [], dupes: 0, hd: [], noId: [], column: null, header: '' };
+  const seen = new Set();
+  const take = (t, line) => {
+    if (/^100\d{7}$/.test(t)) { if (!out.hd.includes(t)) out.hd.push(t); return; }
+    if (!isId(t)) return false;
+    if (seen.has(t)) { out.dupes++; return true; }
+    seen.add(t); out.ids.push({ id: t, line });
+    return true;
+  };
+  const wide = rows.some(r => r.length > 1);
+  if (wide) {
+    const n = Math.max(...rows.map(r => r.length));
+    let col = -1, start = 0;
+    const head = rows[0].map(c => c.trim());
+    const byName = head.findIndex(c => /auction/i.test(c) && !isId(norm(c)));
+    if (byName >= 0) { col = byName; start = 1; out.header = head[col]; }
+    else {
+      let best = 0;
+      for (let c = 0; c < n; c++) {
+        const score = rows.filter(r => isId(norm(r[c])) || /^100\d{7}$/.test(norm(r[c]))).length;
+        if (score > best) { best = score; col = c; }
+      }
+    }
+    out.column = col >= 0 ? col + 1 : null;
+    rows.slice(start).forEach((r, i) => {
+      const t = col >= 0 ? norm(r[col]) : '';
+      if (take(t, start + i + 1) === undefined) return;            // Home Depot SKU, set aside
+      if (!isId(t)) out.noId.push(lines[start + i].replace(/\t/g, ' · ').slice(0, 80));
+    });
+  } else {
+    lines.forEach((l, i) => {
+      const tokens = l.split(/[\s;|]+/).flatMap(t => (/^\d{1,3}(,\d{3})+$/.test(t) ? [t] : t.split(','))).map(norm).filter(Boolean);
+      let any = false;
+      for (const t of tokens) { const r = take(t, i + 1); if (r !== false) any = true; }
+      if (!any) out.noId.push(l.slice(0, 80));
+    });
+  }
+  return out;
+}
+
+const BULK_PACE_MS = 700;   // at most about one item every 0.7 s, so sliBuy and the sheet aren't flooded
+
+function viewBulk(root) {
+  const token = current();
+  const pick = locationPicker('bulkLoc', store.get('bulk.location', ''), 'Location *', { none: '— Choose a location —' });
+  root.innerHTML = `
+    <div class="view-head"><div class="ic">${icon('bulk')}</div><div><h1>Bulk receive</h1><p>Paste Auction IDs from Excel. Each one is looked up on sliBuy and received at its winning bid into one location.</p></div></div>
+    <form class="card panel" id="bulkForm" autocomplete="off">
+      ${pick.html}
+      <label class="field"><span>Auction IDs</span>
+        <textarea id="bulkText" class="bulk-text" rows="8" spellcheck="false" wrap="off" placeholder="Copy the rows in Excel and paste them here.\nOne item per row. A column headed “Auction ID” is used if there is one."></textarea></label>
+      <div id="bulkParse" class="bulk-parse hint">Nothing pasted yet.</div>
+      <label class="field" style="margin-top:14px"><span>Notes for every item (optional)</span><input id="bulkNotes" class="input" maxlength="300" placeholder="e.g. Pallet 12"></label>
+      <label class="check"><input type="checkbox" id="bulkMove" ${store.get('bulk.moveExisting', false) ? 'checked' : ''}>Move items already in stock to this location</label>
+      <p class="hint" style="margin:0 0 14px">Items the app can’t receive on its own (live auction, no winning bid, not on sliBuy, already sold) are listed at the end with a link to receive them by hand.</p>
+      <div id="panelErr"></div>
+      <button class="btn btn-primary btn-lg btn-block" id="bulkGo" type="submit" disabled>${icon('bulk')}Receive</button>
+    </form>
+    <div id="bulkRun"></div>`;
+
+  let parsed = parseBulk('');
+  const sel = () => $('#bulkLoc').value;
+  const refresh = () => {
+    parsed = parseBulk($('#bulkText').value);
+    const p = parsed, bits = [];
+    if (p.dupes) bits.push(`${p.dupes} duplicate${p.dupes === 1 ? '' : 's'} removed`);
+    if (p.column) bits.push(`using column ${p.column}${p.header ? ` (“${esc(p.header)}”)` : ''}`);
+    let html = p.ids.length || p.hd.length || p.noId.length
+      ? `<b>${p.ids.length}</b> Auction ID${p.ids.length === 1 ? '' : 's'}${bits.length ? ' · ' + bits.join(' · ') : ''}`
+      : 'Nothing pasted yet.';
+    if (p.ids.length > 60) html += `<br>About ${Math.ceil(p.ids.length * 2.5 / 60)} min — keep this screen open while it runs.`;
+    if (p.hd.length) html += `<br>${icon('alert')} ${p.hd.length} Home Depot SKU${p.hd.length === 1 ? '' : 's'} left out — receive those one at a time with the scanner.`;
+    if (p.noId.length) html += `<details><summary>${p.noId.length} row${p.noId.length === 1 ? '' : 's'} without an Auction ID</summary><ul>${p.noId.slice(0, 20).map(l => `<li>${esc(l)}</li>`).join('')}${p.noId.length > 20 ? `<li>…and ${p.noId.length - 20} more</li>` : ''}</ul></details>`;
+    $('#bulkParse').innerHTML = html;
+    const go = $('#bulkGo');
+    go.disabled = !p.ids.length || !sel();
+    go.innerHTML = icon('bulk') + (p.ids.length ? `Receive ${p.ids.length} item${p.ids.length === 1 ? '' : 's'}` : 'Receive') + (sel() ? ' → ' + esc(sel()) : '');
+  };
+  const onLoc = v => { store.set('bulk.location', v); refresh(); };
+  pick.wire(root, onLoc);
+  $('#bulkText').oninput = refresh;
+  $('#bulkMove').onchange = ev => store.set('bulk.moveExisting', ev.target.checked);
+  refresh();
+  loadLocations().then(() => {
+    if (stale(token) || !$('#bulkLoc') || $('#bulkLoc').disabled) return;
+    if (!S.locations.length) { $('#panelErr').innerHTML = notice('warn', 'Add a location first in <a href="#/locations/new">Admin › Locations</a>.'); return; }
+    const fresh = locationPicker('bulkLoc', $('#bulkLoc').value || store.get('bulk.location', ''), 'Location *', { none: '— Choose a location —' });
+    $('#bulkLoc').closest('.field').outerHTML = fresh.html;   // the list may have been empty before the first load
+    fresh.wire(root, onLoc);
+    refresh();
+  }).catch(() => {});
+
+  $('#bulkForm').onsubmit = ev => {
+    ev.preventDefault();
+    const loc = sel();
+    if (!loc) { toast('Choose the location first.', true); return $('#bulkLoc').focus(); }
+    if (!parsed.ids.length) return toast('Paste some Auction IDs first.', true);
+    runBulk(token, parsed.ids.map(x => x.id), { loc, notes: $('#bulkNotes').value.trim(), moveExisting: $('#bulkMove').checked });
+  };
+}
+
+async function runBulk(token, ids, opt) {
+  const form = $('#bulkForm'), box = $('#bulkRun');
+  form.querySelectorAll('input, textarea, select, button').forEach(el => { el.disabled = true; });
+  const rows = ids.map(id => ({ id, state: 'wait', title: '', msg: 'Waiting' }));
+  const n = { received: 0, moved: 0, skipped: 0, attention: 0, error: 0 };
+  let stopped = false, lock = null, streak = 0;
+  const alive = () => !stale(token) && !!$('#bulkRun');
+  const ICON = { wait: '', work: '<span class="spinner sm"></span>', received: icon('check'), moved: icon('move'), skipped: icon('info'), attention: icon('alert'), error: icon('close') };
+
+  box.innerHTML = `
+    <div class="section-label">Progress</div>
+    <div class="card pad bulk-head">
+      <div class="bulk-bar"><i id="bulkBar"></i></div>
+      <div class="bulk-counts" id="bulkCounts"></div>
+      <div class="bulk-actions" id="bulkActions"><button type="button" class="btn" id="bulkStop">${icon('close')}Stop</button></div>
+    </div>
+    <div class="card"><ul class="bulk-list" id="bulkList">${rows.map((r, i) => `<li id="br${i}" class="wait"><span class="bi"></span><span class="bt"><b>${esc(r.id)}</b><small>Waiting</small></span></li>`).join('')}</ul></div>`;
+  const draw = i => {
+    const r = rows[i], li = $('#br' + i);
+    if (!li) return;
+    li.className = r.state;
+    const link = r.state === 'attention' || r.state === 'error' ? `<a class="btn btn-sm" href="#/receive/${esc(r.id)}">Receive</a>` : r.state === 'skipped' || r.state === 'received' || r.state === 'moved' ? `<a class="bl" href="#/lookup/${esc(r.id)}" aria-label="Look up ${esc(r.id)}">${icon('chevron')}</a>` : '';
+    li.innerHTML = `<span class="bi">${ICON[r.state] || ''}</span><span class="bt"><span class="l1"><b>${esc(r.id)}</b>${r.title ? `<span class="ttl"> · ${esc(r.title)}</span>` : ''}</span><small>${esc(r.msg)}</small></span>${link}`;
+  };
+  const counts = done => {
+    $('#bulkBar').style.width = (100 * done / rows.length) + '%';
+    $('#bulkCounts').innerHTML = `<b>${done}</b> of ${rows.length} · ${[
+      n.received && `<span class="pos">${n.received} received</span>`, n.moved && `${n.moved} moved`, n.skipped && `${n.skipped} skipped`,
+      n.attention && `<span class="warn-t">${n.attention} need you</span>`, n.error && `<span class="neg">${n.error} failed</span>`].filter(Boolean).join(' · ') || 'starting…'}`;
+  };
+  $('#bulkStop').onclick = () => { stopped = true; $('#bulkStop').disabled = true; $('#bulkStop').innerHTML = 'Stopping after this item…'; };
+  const leaving = e => { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', leaving);
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* not supported or not allowed */ }
+  counts(0);
+  box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const once = async (action, data) => {
+    try { return await call(action, data); }
+    catch (e) {
+      if (e.status === 401 || e.status === 400) throw e;               // signed out, or the sheet said no: don't repeat it
+      await new Promise(r => setTimeout(r, 2000));
+      return call(action, data);                                         // one retry for a dropped connection
+    }
+  };
+
+  let i = 0;
+  for (; i < rows.length; i++) {
+    if (stopped || !alive()) break;
+    const r = rows[i], t0 = Date.now();
+    r.state = 'work'; r.msg = 'Looking up on sliBuy…'; draw(i);
+    $('#br' + i)?.scrollIntoView({ block: 'nearest' });
+    try {
+      const d = await once('lookup', { id: r.id, quiet: true });
+      const e = ext(d), it = d.item;
+      r.title = e.title || (it && it.title) || '';
+      if (it && CLOSED.includes(it.status)) { r.state = 'attention'; r.msg = `Already ${it.status} — receive it by hand to restock it`; }
+      else if (it && !opt.moveExisting) { r.state = 'skipped'; r.msg = `Already ${it.status}${it.location ? ' at ' + it.location : ''}`; }
+      else if (it && (it.location || '').toLowerCase() === opt.loc.toLowerCase()) { r.state = 'skipped'; r.msg = `Already ${it.status} at ${opt.loc}`; }
+      else if (it) {
+        r.msg = 'Moving…'; draw(i);
+        await once('move', { id: r.id, to: opt.loc, bulk: true });
+        r.state = 'moved'; r.msg = `Moved ${it.location ? 'from ' + it.location + ' ' : ''}to ${opt.loc}`;
+      }
+      else if (!e.found) { r.state = 'attention'; r.msg = e.ok ? 'sliBuy didn’t return this auction — check the ID' : `Couldn’t reach sliBuy: ${e.error}`; }
+      else if (e.live) { r.state = 'attention'; r.msg = `Auction still live (current bid ${money(e.price)}) — enter what you paid`; }
+      else if (e.winningBid === null) { r.state = 'attention'; r.msg = 'No winning bid on sliBuy — enter the purchase price'; }
+      else {
+        r.msg = 'Receiving…'; draw(i);
+        await once('receive', { id: r.id, location: opt.loc, purchasePrice: e.winningBid, item: e.snapshot, notes: opt.notes, bulk: true });
+        r.state = 'received'; r.msg = `Received at ${money(e.winningBid)} → ${opt.loc}`;
+      }
+      streak = 0;
+    } catch (err) {
+      r.state = 'error'; r.msg = err.message || 'Failed';
+      if (err.status === 401) { draw(i); n.error++; counts(i + 1); toast('Signed out — sign in and run the rest again.', true); i++; break; }
+      streak++;
+    }
+    n[r.state === 'attention' ? 'attention' : r.state]++;
+    draw(i); counts(i + 1);
+    if (streak >= 3) { toast('Stopped after 3 failures in a row — check the connection.', true); i++; break; }
+    const wait = BULK_PACE_MS - (Date.now() - t0);
+    if (wait > 0) await new Promise(res => setTimeout(res, wait));
+  }
+
+  window.removeEventListener('beforeunload', leaving);
+  try { await lock?.release(); } catch { /* already released */ }
+  S.invAt = 0; S.locAt = 0;                                              // inventory and location counts changed
+  if (!alive()) return;
+  const left = rows.slice(i).map(r => r.id);
+  rows.slice(i).forEach((r, k) => { r.msg = 'Not run'; draw(i + k); });
+  const redo = rows.filter(r => r.state === 'attention' || r.state === 'error').map(r => r.id);
+  const summary = [n.received && `${n.received} received`, n.moved && `${n.moved} moved`, n.skipped && `${n.skipped} skipped`,
+    n.attention && `${n.attention} need you`, n.error && `${n.error} failed`, left.length && `${left.length} not run`].filter(Boolean).join(' · ');
+  $('#bulkActions').innerHTML = `
+    ${redo.length ? `<button type="button" class="btn" id="bulkCopy">${icon('check')}Copy the ${redo.length} that need you</button>` : ''}
+    ${left.length ? `<button type="button" class="btn" id="bulkRest">${icon('refresh')}Run the ${left.length} not run</button>` : ''}
+    <button type="button" class="btn btn-primary" id="bulkAgain">${icon('plus')}New batch</button>`;
+  $('#bulkCounts').insertAdjacentHTML('beforebegin', notice(n.error || n.attention ? 'warn' : 'ok', `<b>Done.</b> ${summary || 'Nothing to do.'}`));
+  $('#bulkCopy') && ($('#bulkCopy').onclick = async () => {
+    try { await navigator.clipboard.writeText(redo.join('\n')); toast('Copied'); } catch { toast('Couldn’t copy', true); }
+  });
+  $('#bulkRest') && ($('#bulkRest').onclick = () => { $('#bulkText').value = left.join('\n'); unlock(); $('#bulkText').dispatchEvent(new Event('input')); $('#bulkRun').innerHTML = ''; $('#bulkForm').scrollIntoView({ behavior: 'smooth' }); });
+  $('#bulkAgain').onclick = () => { $('#bulkText').value = ''; unlock(); $('#bulkText').dispatchEvent(new Event('input')); $('#bulkRun').innerHTML = ''; $('#bulkText').focus(); };
+  function unlock() { form.querySelectorAll('input, textarea, select, button').forEach(el => { el.disabled = false; }); }
+  toast(summary ? 'Bulk receive done: ' + summary : 'Bulk receive done');
+  navigator.vibrate?.(80);
+}
+
 async function viewSales(root) {
   const days = store.get('salesDays', 30);
   root.innerHTML = `
