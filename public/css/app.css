@@ -420,7 +420,9 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .loc-row.sel { cursor: pointer; }
 .loc-row.sel input { width: 22px; height: 22px; flex: none; accent-color: var(--red); margin-right: 4px; }
 .loc-row.sel.on { box-shadow: inset 0 0 0 1.5px var(--red); background: rgba(239, 68, 68, .07); }
-.loc-row.sel.off { opacity: .55; cursor: default; }
+.lbp i { font-style: normal; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.lbp i::before { content: '▮ '; font-size: 10px; color: var(--dim); }
+#printBar .btn-row > .btn-danger { flex: 0 0 auto; min-width: 120px; }
 
 /* ---------------- bulk receive ---------------- */
 .bulk-text { font: 14px/1.45 var(--mono); min-height: 170px; }

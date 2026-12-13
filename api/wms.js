@@ -11,7 +11,7 @@ const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 const homedepot = require('../lib/homedepot');
 
-const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'locationAddMany', 'dispose', 'list', 'sell', 'scrap',
+const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'locationAddMany', 'locationDeleteMany', 'dispose', 'list', 'sell', 'scrap',
   'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
@@ -30,6 +30,7 @@ module.exports = async function handler(req, res) {
     if (action === 'lookup') return send(res, 200, { ok: true, data: await lookup(data, ctx) });
     if (action === 'moveMany') return send(res, 200, { ok: true, data: await moveMany(data, ctx) });
     if (action === 'locationAddMany') return send(res, 200, { ok: true, data: await locationAddMany(data, ctx) });
+    if (action === 'locationDeleteMany') return send(res, 200, { ok: true, data: await locationDeleteMany(data, ctx) });
 
     // Receiving (or closing out an item that was never received) needs the product details for the new row.
     if (!data.item && (action === 'receive' || (CREATES.has(action) && data.create))) {
@@ -106,13 +107,31 @@ async function locationAddMany(data, ctx) {
     if (!short) continue;
     if (Date.now() - started > 45000) { skipped.push({ short, reason: 'not run yet' }); continue; }
     try {
-      const code = data.codes === false ? '' : 'LOC' + String(next).padStart(5, '0');
+      const own = String((x && x.code) || '').trim();
+      const code = own || (data.codes === false ? '' : 'LOC' + String(next).padStart(5, '0'));
       const r = await callGas('locationSave', { short, long: (x && x.long) || '', code, address: data.address || '', notes: data.notes || '' }, ctx);
       added.push(r.location); locations = r.locations;
-      if (code) next++;
+      if (code && !own) next++;
     } catch (err) { skipped.push({ short, reason: err.message }); }
   }
   return { added, skipped, locations: locations || (await callGas('locations', {}, ctx)).locations, slow: true };
+}
+
+/** Admin › Locations › Select › Delete. Apps Script v1.7.0+ does it in one step; an older script gets one delete each. */
+async function locationDeleteMany(data, ctx) {
+  try { return await callGas('locationDeleteMany', data, ctx); }
+  catch (e) {
+    if (!/Unknown action/i.test(e.message)) throw e;
+  }
+  const shorts = [...new Set((Array.isArray(data.shorts) ? data.shorts : []).map(v => String(v || '').trim()).filter(Boolean))];
+  const deleted = [], skipped = [], started = Date.now();
+  let locations = null;
+  for (const short of shorts) {
+    if (Date.now() - started > 45000) { skipped.push({ short, reason: 'not run yet' }); continue; }
+    try { const r = await callGas('locationDelete', { short }, ctx); deleted.push(short); locations = r.locations; }
+    catch (err) { skipped.push({ short, reason: err.message }); }
+  }
+  return { deleted, skipped, locations: locations || (await callGas('locations', {}, ctx)).locations, slow: true };
 }
 
 /** Product details for a new Inventory row (same fields either source fills). */

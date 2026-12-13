@@ -31,6 +31,7 @@ function makeServices() {
     }
     appendRow(arr) { const r = this.getLastRow() + 1; this.getRange(r, 1, 1, arr.length).setValues([arr]); if (r > this.maxRows) this.maxRows = r; }
     deleteRow(r) { this.rows.splice(r - 1, 1); }
+    deleteRows(r, n) { this.rows.splice(r - 1, n); }
     evaluate(x, r) {
       if (!x) return '';
       if (!x.f) return x.v;
