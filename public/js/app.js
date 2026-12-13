@@ -1,7 +1,8 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.2.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.2.0';
-import { scanCode, warmUp } from './scanner.js?v=1.2.0';
+import { icon } from './icons.js?v=1.3.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.3.0';
+import { scanCode, warmUp } from './scanner.js?v=1.3.0';
+import { prepareOcr, ocrState } from './ocr.js?v=1.3.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -39,7 +40,14 @@ const store = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem('wms.' + k)); return v ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem('wms.' + k, JSON.stringify(v)); } catch { /* private mode */ } }
 };
-const isAuctionId = c => /^\d{5,12}$/.test(c);
+const isAuctionId = c => /^\d{5,12}$/.test(c);     // sliBuy Auction ID or Home Depot SKU
+const isHdSku = c => /^100\d{7}$/.test(String(c || ''));
+const MODES = {
+  slibuy: { name: 'sliBuy', short: 'sliBuy' },
+  homedepot: { name: 'Home Depot', short: 'Home Depot' }
+};
+const scanMode = () => (MODES[store.get('scanMode', 'slibuy')] ? store.get('scanMode', 'slibuy') : 'slibuy');
+const CONDITIONS = ['Factory Sealed', 'New – Open Box', 'Appears New', 'Used – Good', 'Used – Fair', 'Damaged Box', 'Damaged', 'Missing Parts', 'For Parts / Not Working'];
 const STATUS_CLASS = s => 'st-' + (s ? s.replace(/\s/g, '') : 'NotAdded');
 const statusChip = s => `<span class="chip ${STATUS_CLASS(s)}">${esc(s || 'Not Added')}</span>`;
 
@@ -48,16 +56,17 @@ const S = { user: null, locations: store.get('locations', []), locAt: 0, viewTok
 
 const ROUTES = {
   home: { title: 'Home', icon: 'home', render: viewHome },
-  lookup: { section: 'WMS', title: 'Look up', icon: 'search', desc: 'sliBuy details + inventory status', render: (r, a) => viewFlow(r, 'lookup', a) },
+  lookup: { section: 'WMS', title: 'Look up', icon: 'search', desc: 'sliBuy details + inventory status', render: (r, a, b) => viewFlow(r, 'lookup', a, b) },
   inventory: { section: 'WMS', title: 'Inventory', icon: 'inventory', desc: 'Browse the Inventory tab by status', render: viewInventory },
-  receive: { section: 'WMS', title: 'Receive', icon: 'receive', desc: 'Add to inventory · optional location', render: (r, a) => viewFlow(r, 'receive', a) },
-  move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Change an item’s location', render: (r, a) => viewFlow(r, 'move', a) },
-  dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a) => viewFlow(r, 'dispose', a) },
-  list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a) => viewFlow(r, 'list', a) },
-  sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a) => viewFlow(r, 'sell', a) },
-  scrap: { section: 'Market', title: 'Scrapped', icon: 'scrap', desc: 'Record a scrap amount', render: (r, a) => viewFlow(r, 'scrap', a) },
+  receive: { section: 'WMS', title: 'Receive', icon: 'receive', desc: 'Add to inventory · optional location', render: (r, a, b) => viewFlow(r, 'receive', a, b) },
+  move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Change an item’s location', render: (r, a, b) => viewFlow(r, 'move', a, b) },
+  dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a, b) => viewFlow(r, 'dispose', a, b) },
+  list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a, b) => viewFlow(r, 'list', a, b) },
+  sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a, b) => viewFlow(r, 'sell', a, b) },
+  scrap: { section: 'Market', title: 'Scrapped', icon: 'scrap', desc: 'Record a scrap amount', render: (r, a, b) => viewFlow(r, 'scrap', a, b) },
   locations: { section: 'Admin', title: 'Locations', icon: 'locations', desc: 'Add locations · set barcodes', render: viewLocations },
-  sales: { section: 'Admin', title: 'Sales', icon: 'sales', desc: 'Gross & net · 7 / 30 / 90 days', render: viewSales }
+  sales: { section: 'Admin', title: 'Sales', icon: 'sales', desc: 'Gross & net · 7 / 30 / 90 days', render: viewSales },
+  settings: { section: 'Settings', title: 'Settings', icon: 'settings', desc: 'Scanner mode: sliBuy or Home Depot', render: viewSettings }
 };
 
 /* =============================== shell =============================== */
@@ -195,14 +204,16 @@ function showLogin(message) {
 }
 authEvents.addEventListener('signedout', () => { closeSheet(true); showLogin('Your session ended. Please sign in again.'); });
 
+function drawerUser() { $('#drawerUser').textContent = `Signed in as ${S.user} · Scanner: ${MODES[scanMode()].name}`; }
+
 function startApp(user) {
   S.user = user;
   loginEl.hidden = true; $('#splash').hidden = true; appEl.hidden = false;
-  $('#drawerUser').textContent = 'Signed in as ' + user;
+  drawerUser();
   $('#avatarBtn').textContent = user.slice(0, 1);
   buildDrawer();
   startGps();
-  warmUp();
+  warmUp(scanMode());
   loadLocations().catch(() => {});
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/home');
   route();
@@ -260,6 +271,32 @@ const itemCheck = c => {
   return l ? `That’s the label for location ${l.short} — scan the item’s Auction ID.` : `That barcode (${c}) isn’t an Auction ID.`;
 };
 
+/** Scans an item in the current scanner mode -> { code, verified } | { type } | null. */
+function scanItem(title, { lastDone = '' } = {}) {
+  const done = c => (lastDone && c === lastDone ? { msg: `${lastDone} is done ✓ — scan the next ${scanMode() === 'homedepot' ? 'label' : 'item'}`, quiet: true } : true);
+  if (scanMode() === 'homedepot') {
+    return scanCode({ kind: 'hd', title, hint: lastDone ? `${lastDone} done ✓ — fit the next label in the box` : '',
+      validate: c => (isHdSku(c) ? done(c) : `That isn’t a Home Depot SKU (${c}).`) });
+  }
+  return scanCode({ kind: 'item', title, hint: lastDone ? `${lastDone} done ✓ — scan the next item` : '',
+    validate: c => (itemCheck(c) !== true ? itemCheck(c) : done(c)) });
+}
+
+/** Condition dropdown (Home Depot receive) with an "Other…" text box. Returns { html, wire(root, onChange), value(root) }. */
+function conditionPicker(id, value, label = 'Condition') {
+  const known = CONDITIONS.includes(value), other = value && !known;
+  const html = `<div class="field"><span>${esc(label)}</span>
+    <select class="input" id="${id}"><option value="">— Choose condition —</option>${CONDITIONS.map(c => `<option ${c === value ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="__other" ${other ? 'selected' : ''}>Other…</option></select>
+    <input class="input" id="${id}Other" placeholder="Describe the condition" style="margin-top:8px" value="${other ? esc(value) : ''}" ${other ? '' : 'hidden'} maxlength="60"></div>`;
+  const val = root => { const v = $('#' + id, root).value; return v === '__other' ? $('#' + id + 'Other', root).value.trim() : v; };
+  const wire = (root, onChange) => {
+    const sel = $('#' + id, root), oth = $('#' + id + 'Other', root);
+    sel.onchange = () => { oth.hidden = sel.value !== '__other'; if (!oth.hidden) oth.focus(); onChange?.(val(root)); };
+    oth.oninput = () => onChange?.(val(root));
+  };
+  return { html, wire, value: val };
+}
+
 /** Scans a location barcode -> location object, or null. */
 async function scanLocation(title = 'Scan location') {
   let refreshed = false;
@@ -306,7 +343,7 @@ async function viewHome(root) {
   const tiles = ['receive', 'move', 'dispose', 'list', 'sell', 'scrap', 'locations', 'sales'];
   root.innerHTML = `
     <div class="hello"><h1>Hi, ${esc(S.user)}</h1><p>${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}</p></div>
-    <button class="hero-scan" id="heroScan"><span class="hs-ic">${icon('scan')}</span><span><b>Scan to look up</b><small>Auction ID → sliBuy + inventory status</small></span></button>
+    <button class="hero-scan" id="heroScan"><span class="hs-ic">${icon('scan')}</span><span><b>Scan to look up</b><small>${scanMode() === 'homedepot' ? 'Home Depot label → SKU → homedepot.com + inventory' : 'Auction ID → sliBuy + inventory status'}</small></span></button>
     <div class="stats" id="stats">${Array.from({ length: 4 }, () => '<div class="stat skel" style="height:86px"></div>').join('')}</div>
     <div id="homeNotice"></div>
     <div class="section-label">Quick actions</div>
@@ -314,8 +351,8 @@ async function viewHome(root) {
     <div class="section-label">Recent activity</div>
     <div class="card" id="feed">${skeleton(1, 120)}</div>`;
   $('#heroScan').onclick = async () => {
-    const res = await scanCode({ kind: 'item', title: 'Look up', validate: itemCheck });
-    if (res?.code) go('lookup/' + res.code);
+    const res = await scanItem('Look up');
+    if (res?.code) go('lookup/' + res.code + (res.verified === false ? '/check' : ''));
     else if (res?.type) go('lookup');
   };
   try {
@@ -356,60 +393,64 @@ const FLOW = {
   scrap: { verb: 'Scrap' }
 };
 
-function viewFlow(root, kind, argId) {
+function viewFlow(root, kind, argId, flag) {
   const R = ROUTES[kind], F = FLOW[kind];
   const rapidKey = 'rapid.' + kind;
+  const hdMode = scanMode() === 'homedepot';
   root.innerHTML = `
     <div class="view-head"><div class="ic">${icon(R.icon)}</div><div><h1>${R.title}</h1><p>${flowIntro(kind)}</p></div></div>
     <div class="card scanbox">
-      <button class="scan-btn" id="scanBtn">${icon('scan')}Scan Auction ID</button>
+      <button class="scan-btn" id="scanBtn">${icon('scan')}${hdMode ? 'Scan Home Depot label' : 'Scan Auction ID'}</button>
       <form class="manual" id="manualForm" autocomplete="off">
-        <input id="manualId" inputmode="numeric" pattern="[0-9]*" placeholder="or type the Auction ID" aria-label="Auction ID" enterkeyhint="go">
+        <input id="manualId" inputmode="numeric" pattern="[0-9]*" placeholder="${hdMode ? 'or type the SKU' : 'or type the Auction ID / SKU'}" aria-label="Auction ID or SKU" enterkeyhint="go">
         <button class="btn" type="submit">Go</button>
       </form>
+      <div class="mode-line">Scanner: <b>${MODES[scanMode()].name}</b> · <a href="#/settings">change</a></div>
       ${F.rapid ? `<label class="switch rapid"><span><b>Rapid ${kind === 'receive' ? 'receive' : 'move'}</b><small>${kind === 'receive'
-        ? 'Receive each scan instantly at the sliBuy winning bid, then reopen the camera.'
+        ? (hdMode ? 'Receive each label instantly with the condition and location below, then reopen the camera.' : 'Receive each scan instantly at the sliBuy winning bid, then reopen the camera.')
         : 'Move each scan instantly to the destination, then reopen the camera.'}</small></span><input type="checkbox" id="rapid" ${store.get(rapidKey, false) ? 'checked' : ''}></label>` : ''}
     </div>
     <div id="sticky"></div>
     <div id="flowOut" style="margin-top:14px"></div>`;
 
-  const st = { kind, data: null };
+  const st = { kind, data: null, verified: true };
   const out = $('#flowOut'), token0 = current();
   const rapidEl = $('#rapid');
   if (rapidEl) rapidEl.onchange = () => { store.set(rapidKey, rapidEl.checked); renderSticky(); };
   const rapidOn = () => !!(rapidEl && rapidEl.checked);
 
-  // Rapid mode needs its target chosen before scanning: show the picker above the results.
+  // Rapid mode needs its target chosen before scanning: show the pickers above the results.
   function renderSticky() {
     const box = $('#sticky');
     if (!rapidOn()) { box.innerHTML = ''; return; }
     const key = kind === 'receive' ? 'sticky.receive' : 'sticky.move';
     const p = locationPicker('rapidLoc', store.get(key, ''), kind === 'receive' ? 'Receive into' : 'Move to', { none: kind === 'receive' ? '— No location —' : '— Choose —' });
-    box.innerHTML = `<div class="card pad" style="margin-top:12px">${p.html}</div>`;
+    const cond = kind === 'receive' && hdMode ? conditionPicker('rapidCond', store.get('sticky.hdCondition', ''), 'Condition for every label') : null;
+    box.innerHTML = `<div class="card pad" style="margin-top:12px">${p.html}${cond ? cond.html : ''}</div>`;
     p.wire(box, v => store.set(key, v));
+    if (cond) cond.wire(box, v => store.set('sticky.hdCondition', v));
   }
   renderSticky();
 
   let lastDone = '';   // in rapid mode the label you just did is usually still in view: ignore it
   const startScan = async () => {
-    const res = await scanCode({ kind: 'item', title: R.title, hint: lastDone && rapidOn() ? `${FLOW[kind].verb} ${lastDone} done ✓ — scan the next item` : '',
-      validate: c => itemCheck(c) !== true ? itemCheck(c) : rapidOn() && c === lastDone ? { msg: `${lastDone} is done ✓ — scan the next item`, quiet: true } : true });
-    if (res?.code) load(res.code);
+    const res = await scanItem(R.title, { lastDone: rapidOn() ? lastDone : '' });
+    if (res?.code) load(res.code, res.verified !== false);
     else if (res?.type) $('#manualId').focus();
   };
   $('#scanBtn').onclick = startScan;
   $('#manualForm').onsubmit = e => {
     e.preventDefault();
     const id = $('#manualId').value.replace(/\D/g, '');
-    if (!isAuctionId(id)) { toast('Enter a numeric Auction ID (5–12 digits).', true); return; }
+    if (!isAuctionId(id)) { toast('Enter a numeric Auction ID or a 10-digit Home Depot SKU.', true); return; }
     $('#manualId').blur();
-    load(id);
+    load(id, true);
   };
 
-  async function load(id) {
+  async function load(id, verified = true) {
     const token = current();
     $('#manualId').value = id;
+    st.verified = verified;
     out.innerHTML = skeleton(1, 210) + skeleton(1, 140);
     if (kind !== 'lookup') loadLocations().catch(() => {});
     try {
@@ -424,13 +465,15 @@ function viewFlow(root, kind, argId) {
     } catch (e) {
       if (stale(token)) return;
       out.innerHTML = notice('err', esc(e.message)) + `<button class="btn btn-block" style="margin-top:10px" id="retry">${icon('refresh')}Try again</button>`;
-      $('#retry').onclick = () => load(id);
+      $('#retry').onclick = () => load(id, verified);
     }
   }
 
   function renderItem(doneHtml = '') {
     const d = st.data;
-    out.innerHTML = doneHtml + itemCard(d) + `<div id="panel" style="margin-top:12px"></div>`;
+    const ocrNote = !doneHtml && !st.verified
+      ? notice('warn', `The label reader read <b class="mono">${esc(d.id)}</b> only once. Check it against the tag before saving.`) + '<div style="height:12px"></div>' : '';
+    out.innerHTML = doneHtml + ocrNote + itemCard(d) + `<div id="panel" style="margin-top:12px"></div>`;
     $$('[data-photo]', out).forEach(el => el.onclick = () => showPhoto(el.dataset.photo));
     const panel = $('#panel');
     if (doneHtml) {
@@ -454,6 +497,7 @@ function viewFlow(root, kind, argId) {
       if (action !== 'lookup') { S.locAt = 0; S.invAt = 0; } // counts changed
       navigator.vibrate?.(40);
       lastDone = st.data.id;
+      st.verified = true;
       renderItem(doneCard(action, st.data, before, res));
       out.scrollIntoView({ behavior: 'smooth', block: 'start' });
       if (rapidOn()) setTimeout(() => { if (!stale(token)) startScan(); }, 900);
@@ -466,7 +510,7 @@ function viewFlow(root, kind, argId) {
   }
 
   function tryRapid() {
-    const d = st.data, item = d.item, s = d.slibuy || {};
+    const d = st.data, item = d.item, e = ext(d);
     const key = kind === 'receive' ? 'sticky.receive' : 'sticky.move';
     const loc = store.get(key, '');
     const pause = msg => {
@@ -476,11 +520,17 @@ function viewFlow(root, kind, argId) {
       out.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
     if (kind === 'receive') {
-      const price = s.status === 'sold' && isNum(s.price) ? Number(s.price) : null;
       if (item) return pause(`Already in inventory (${item.status}${item.location ? ' at ' + item.location : ''}). Check it, then tap the button below.`);
-      if (price === null) return pause(s.status === 'live' ? 'This auction is still live on sliBuy — enter what you paid.' : 'No sliBuy winning bid found — enter the purchase price.');
       if (loc && !locByShort(loc)) return pause(`Location ${loc} no longer exists.`);
-      submit('receive', { id: d.id, location: loc, purchasePrice: price, item: snapshotOf(d) });
+      if (e.source === 'Home Depot') {
+        const cond = store.get('sticky.hdCondition', '');
+        if (!st.verified) return pause(`The SKU was read only once (${d.id}). Check it against the tag, then tap Receive.`);
+        if (!cond) return pause('Choose the condition at the top first.');
+        if (!e.found) return pause(e.ok ? 'Home Depot doesn’t know this SKU — check the number.' : 'Couldn’t get the Home Depot details — check it, then tap Receive.');
+        return submit('receive', { id: d.id, location: loc, condition: cond, item: e.snapshot });
+      }
+      if (e.winningBid === null) return pause(e.live ? 'This auction is still live on sliBuy — enter what you paid.' : 'No sliBuy winning bid found — enter the purchase price.');
+      submit('receive', { id: d.id, location: loc, purchasePrice: e.winningBid, item: e.snapshot });
     } else if (kind === 'move') {
       if (!loc) return pause('Choose a destination at the top first.');
       if (!item) return pause('Not in inventory — receive it first.');
@@ -490,25 +540,55 @@ function viewFlow(root, kind, argId) {
     }
   }
 
-  if (argId && isAuctionId(String(argId))) load(String(argId));
+  if (argId && isAuctionId(String(argId))) load(String(argId), flag !== 'check');
 }
 
 function flowIntro(kind) {
+  const what = scanMode() === 'homedepot' ? 'a Home Depot label' : 'an item';
   return {
-    lookup: 'Scan an item to see its sliBuy listing and where it stands in inventory.',
-    receive: 'Scan an item to add it to inventory. Optionally scan a location barcode.',
-    move: 'Scan an item, then scan or pick its new location.',
+    lookup: `Scan ${what} to see its ${scanMode() === 'homedepot' ? 'Home Depot' : 'sliBuy'} listing and where it stands in inventory.`,
+    receive: `Scan ${what} to add it to inventory. Optionally scan a location barcode.`,
+    move: `Scan ${what}, then scan or pick its new location.`,
     dispose: 'Marks the item Destroyed and records $0 sold.',
     list: 'Marks the item Listed (overwrites its status).',
-    sell: 'Scan an item and enter what it sold for.',
-    scrap: 'Scan an item and enter what it was scrapped for.'
+    sell: `Scan ${what} and enter what it sold for.`,
+    scrap: `Scan ${what} and enter what it was scrapped for.`
   }[kind];
 }
 
-const snapshotOf = d => {
+/* ---------- one shape for sliBuy and Home Depot product data ---------- */
+function hdSnapshot(h) {
+  const facts = [h.model ? 'Model ' + h.model : '', h.upc ? 'UPC ' + h.upc : ''].filter(Boolean).join(' · ');
+  const description = [facts, h.description, ...(h.highlights || []).map(x => '• ' + x)].filter(Boolean).join('\n');
+  return { source: 'Home Depot', title: h.title, msrp: h.price, image: h.image, productId: h.itemId, description, link: h.url };
+}
+
+function ext(d) {
+  if (d.source === 'Home Depot' || d.hd) {
+    const h = d.hd || {}, found = !!h.found;
+    return {
+      source: 'Home Depot', ok: h.ok !== false, found, blocked: !!h.blocked, error: h.error || '',
+      title: h.title || '', image: h.image || '', condition: '', msrp: found ? h.price : null,
+      url: h.url || `https://www.homedepot.com/s/${d.id}`, linkLabel: 'Open on Home Depot',
+      description: h.description || '', highlights: h.highlights || [],
+      fact: h.ok === false ? { label: 'Home Depot', value: 'Unavailable', sub: h.blocked ? 'blocked the lookup' : 'didn’t answer' }
+        : !found ? { label: 'Home Depot', value: 'Not found', sub: '' }
+        : { label: 'Home Depot price', value: money(h.price), sub: [h.model ? 'Model ' + esc(h.model) : '', h.discontinued ? 'discontinued' : ''].filter(Boolean).join(' · ') },
+      live: false, winningBid: null,
+      snapshot: found ? hdSnapshot(h) : { source: 'Home Depot' }
+    };
+  }
   const s = d.slibuy || {};
-  return s.found ? { title: s.title, condition: s.condition, msrp: s.msrp, price: s.price, image: s.image, productId: s.productId, location: s.location } : undefined;
-};
+  return {
+    source: 'sliBuy', ok: s.ok !== false, found: !!s.found, blocked: false, error: s.error || '',
+    title: s.title || '', image: s.image || '', condition: s.condition || '', msrp: s.found ? s.msrp : null,
+    url: `https://www.slibuy.com/search?searchbar=${d.id}`, linkLabel: 'Open on sliBuy', description: '', highlights: [],
+    fact: sliLine(d.slibuy), live: s.status === 'live', status: s.status, price: s.price,
+    winningBid: s.status === 'sold' && isNum(s.price) ? Number(s.price) : null,
+    snapshot: s.found ? { source: 'sliBuy', title: s.title, condition: s.condition, msrp: s.msrp, price: s.price, image: s.image, productId: s.productId, location: s.location } : undefined
+  };
+}
+const snapshotOf = d => ext(d).snapshot;
 
 function sliLine(s) {
   if (!s) return { label: 'sliBuy', value: '—', sub: '' };
@@ -522,16 +602,16 @@ function sliLine(s) {
 }
 
 function itemCard(d) {
-  const it = d.item, s = d.slibuy || {};
-  const img = (it && it.image) || (s.found && s.image) || '';
-  const title = (it && it.title) || (s.found && s.title) || (s.ok === false ? 'sliBuy didn’t answer — details unavailable' : 'Not found on sliBuy');
-  const cond = (s.found && s.condition) || (it && it.condition) || '';
-  const sl = sliLine(s);
+  const it = d.item, e = ext(d);
+  const img = (it && it.image) || e.image || '';
+  const title = (it && it.title) || e.title || (e.ok ? `Not found on ${e.source}` : `${e.source} didn’t answer — details unavailable`);
+  const cond = (it && it.condition) || e.condition || '';
   const loc = it && it.location ? locByShort(it.location) : null;
-  const msrp = (it && isNum(it.msrp) ? it.msrp : null) ?? (s.found ? s.msrp : null);
+  const msrp = (it && isNum(it.msrp) ? it.msrp : null) ?? e.msrp;
+  const hd = e.source === 'Home Depot';
   const facts = [
-    [sl.label, sl.value, sl.sub],
-    ['MSRP', money(msrp), ''],
+    [e.fact.label, e.fact.value, e.fact.sub],
+    ['MSRP', money(msrp), hd && it ? 'saved from Home Depot' : ''],
     ['Purchase', it ? money(it.purchasePrice) : '—', ''],
     ['Sold', it ? money(it.soldPrice) : '—', it && it.closed ? fmtWhen(it.closed) : '']
   ];
@@ -540,20 +620,24 @@ function itemCard(d) {
   if (it) facts.push(['Received', it.received ? fmtWhen(it.received) : '—', it.receivedBy ? 'by ' + esc(it.receivedBy) : '']);
   if (it && it.updated) facts.push(['Last change', esc(it.lastAction || '—'), fmtWhen(it.updated) + (it.updatedBy ? ' · ' + esc(it.updatedBy) : '')]);
   if (facts.length % 2) facts[facts.length - 1].push('wide');
+  const desc = e.description || e.highlights.length
+    ? esc(e.description) + (e.highlights.length ? `<ul class="hl">${e.highlights.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '')
+    : it && it.description ? esc(it.description).replace(/\n/g, '<br>') : '';
   return `<div class="card item">
     <div class="item-top">
       <div class="photo ${img ? '' : 'none'}" ${img ? `data-photo="${esc(img)}" role="button" aria-label="View photo"` : ''}>${img ? `<img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : icon('photo')}</div>
       <div class="item-meta">
-        <div class="item-id">AUCTION #${esc(d.id)}${cond ? ' · ' + esc(cond) : ''}</div>
+        <div class="item-id">${hd ? 'HD SKU' : 'AUCTION'} #${esc(d.id)}${cond ? ' · ' + esc(cond) : ''}</div>
         <div class="item-title">${esc(title)}</div>
-        <div class="chips">${statusChip(it && it.status)}${it && it.location ? `<span class="chip">${icon('locations')}${esc(it.location)}</span>` : it && ['Stocked', 'Listed'].includes(it.status) ? '<span class="chip">No location</span>' : ''}${s.status === 'live' ? '<span class="chip st-live">Live on sliBuy</span>' : ''}</div>
+        <div class="chips">${statusChip(it && it.status)}${it && it.location ? `<span class="chip">${icon('locations')}${esc(it.location)}</span>` : it && ['Stocked', 'Listed'].includes(it.status) ? '<span class="chip">No location</span>' : ''}${e.live ? '<span class="chip st-live">Live on sliBuy</span>' : ''}${hd ? '<span class="chip st-hd">Home Depot</span>' : ''}</div>
       </div>
     </div>
     <div class="facts">${facts.map(f => `<div class="fact ${f[3] || ''}"><div class="k">${esc(f[0])}</div><div class="v">${f[1]}${f[2] ? ` <small>${f[2]}</small>` : ''}</div></div>`).join('')}
       ${loc && (loc.long || loc.address) ? `<div class="fact wide"><div class="k">Location</div><div class="v">${esc(loc.short)} <small>${esc([loc.long, loc.address].filter(Boolean).join(' · '))}</small></div></div>` : ''}
+      ${desc ? `<div class="fact wide"><div class="k">Description</div><div class="v desc">${desc}</div></div>` : ''}
       ${it && it.notes ? `<div class="fact wide"><div class="k">Notes</div><div class="v" style="white-space:normal;font-weight:500;font-size:14px">${esc(it.notes)}</div></div>` : ''}
     </div>
-    <div class="item-links"><a class="btn btn-sm" href="https://www.slibuy.com/search?searchbar=${esc(d.id)}" target="_blank" rel="noopener">${icon('external')}Open on sliBuy</a>${img ? `<button class="btn btn-sm" data-photo="${esc(img)}">${icon('photo')}Photo</button>` : ''}</div>
+    <div class="item-links"><a class="btn btn-sm" href="${esc(e.url)}" target="_blank" rel="noopener">${icon('external')}${e.linkLabel}</a>${img ? `<button class="btn btn-sm" data-photo="${esc(img)}">${icon('photo')}Photo</button>` : ''}</div>
   </div>`;
 }
 
@@ -563,7 +647,8 @@ function doneTitle(action, id) {
 function doneCard(action, d, before, res) {
   const it = d.item || {};
   const sub = {
-    receive: `${it.location ? '→ ' + it.location : 'No location'} · paid ${money(it.purchasePrice)}${res.created ? '' : ' · updated existing record'}`,
+    receive: [it.location ? '→ ' + it.location : 'No location', it.condition && ext(d).source === 'Home Depot' ? it.condition : '',
+      isNum(it.purchasePrice) ? 'paid ' + money(it.purchasePrice) : '', res.created ? '' : 'updated existing record'].filter(Boolean).join(' · '),
     move: res.unchanged ? `Already at ${it.location}` : `${(before && before.location) || 'No location'} → ${it.location}`,
     dispose: 'Destroyed · sold $0',
     list: `Status Listed${isNum(it.listPrice) ? ' · ' + money(it.listPrice) : ''}`,
@@ -577,39 +662,46 @@ const CLOSED = ['Sold', 'Destroyed', 'Scrapped'];
 
 const PANELS = {
   lookup(panel, st) {
-    const d = st.data, it = d.item;
+    const d = st.data, it = d.item, e = ext(d);
     const acts = [['receive', 'Receive'], ['move', 'Move'], ['list', 'List'], ['sell', 'Sell'], ['scrap', 'Scrap'], ['dispose', 'Dispose']];
     const primary = !it ? 'receive' : '';
     const hist = d.history || [];
-    panel.innerHTML = `
-      ${d.slibuy && d.slibuy.ok === false ? notice('warn', 'Couldn’t reach sliBuy: ' + esc(d.slibuy.error)) + '<div style="height:12px"></div>' : ''}
+    const warnHtml = !e.ok ? notice('warn', e.blocked
+      ? 'Home Depot blocked the lookup from the server, so there are no details. You can still receive it by SKU.'
+      : `Couldn’t reach ${e.source}: ${esc(e.error)}`) + '<div style="height:12px"></div>' : '';
+    panel.innerHTML = `${warnHtml}
       <div class="card pad"><h3>Next step</h3><div class="actions-grid">${acts.map(([k, t]) =>
         `<a class="btn ${k === primary ? 'btn-primary' : ''}" href="#/${k}/${d.id}">${icon(ROUTES[k].icon)}${t}</a>`).join('')}</div></div>
       <div class="section-label">History</div>
       <div class="card">${hist.length ? `<ul class="timeline">${hist.map(h => `<li class="${h.result && h.result !== 'OK' ? 'err' : ''}"><b>${esc(h.action)}</b> · ${esc(h.user || '—')} <span class="when">${fmtWhen(h.at)}</span>
         <div class="dim" style="font-size:13px">${esc([h.from && h.to ? `${h.from} → ${h.to}` : h.to ? '→ ' + h.to : '', isNum(h.amount) ? money(h.amount) : '', h.result && h.result !== 'OK' ? h.details : ''].filter(Boolean).join(' · '))}</div></li>`).join('')}</ul>`
-        : '<div class="empty">No history for this auction yet.</div>'}</div>`;
+        : '<div class="empty">No history for this item yet.</div>'}</div>`;
   },
 
   receive(panel, st, { submit }) {
-    const d = st.data, it = d.item, s = d.slibuy || {};
+    const d = st.data, it = d.item, e = ext(d), hd = e.source === 'Home Depot';
     const keep = store.get('keep.receive', true);
     const sticky = store.get('sticky.receive', '');
     const startLoc = (it && it.location) || (keep ? sticky : '');
     const pick = locationPicker('recvLoc', startLoc, 'Location (optional)');
-    const sliPrice = s.found && isNum(s.price) ? Number(s.price) : null;
-    const prefill = it && isNum(it.purchasePrice) ? it.purchasePrice : s.status === 'sold' ? sliPrice : null;
+    const keepCond = store.get('keep.hdCondition', true);
+    const cond = hd ? conditionPicker('recvCond', (it && it.condition) || (keepCond ? store.get('sticky.hdCondition', '') : ''), 'Condition *') : null;
+    const sliPrice = !hd && e.found && isNum(e.price) ? Number(e.price) : null;
+    const prefill = it && isNum(it.purchasePrice) ? it.purchasePrice : e.winningBid;
     const warn = [];
-    if (it && !CLOSED.includes(it.status)) warn.push(notice('warn', `Already <b>${esc(it.status)}</b>${it.location ? ' at <b>' + esc(it.location) + '</b>' : ''}${it.received ? ` · received ${fmtWhen(it.received)}${it.receivedBy ? ' by ' + esc(it.receivedBy) : ''}` : ''}. Saving updates its location and price.`));
+    if (it && !CLOSED.includes(it.status)) warn.push(notice('warn', `Already <b>${esc(it.status)}</b>${it.location ? ' at <b>' + esc(it.location) + '</b>' : ''}${it.received ? ` · received ${fmtWhen(it.received)}${it.receivedBy ? ' by ' + esc(it.receivedBy) : ''}` : ''}. Saving updates its location${hd ? ' and condition' : ' and price'}.`));
     if (it && CLOSED.includes(it.status)) warn.push(notice('warn', `This item is <b>${esc(it.status)}</b>${isNum(it.soldPrice) ? ' (' + money(it.soldPrice) + ')' : ''}. Receiving it again puts it back in stock and clears the sale.`));
-    if (s.status === 'live') warn.push(notice('info', `This auction is still live on sliBuy (current bid ${money(s.price)}). Enter what you actually paid.`));
-    if (s.found === false && s.ok !== false && !it) warn.push(notice('warn', 'sliBuy didn’t return this auction. Check the ID — you can still receive it.'));
+    if (e.live) warn.push(notice('info', `This auction is still live on sliBuy (current bid ${money(e.price)}). Enter what you actually paid.`));
+    if (!e.found && e.ok && !it) warn.push(notice('warn', hd ? 'Home Depot doesn’t know this SKU. Check the number — you can still receive it.' : 'sliBuy didn’t return this auction. Check the ID — you can still receive it.'));
+    if (!e.ok && !it) warn.push(notice('warn', hd && e.blocked ? 'Home Depot blocked the lookup from the server, so the title and photo will be blank. You can still receive it by SKU.' : `Couldn’t reach ${e.source} — you can still receive it.`));
     panel.innerHTML = `${warn.join('<div style="height:10px"></div>')}${warn.length ? '<div style="height:12px"></div>' : ''}
       <form class="card panel" id="recvForm" autocomplete="off">
         ${pick.html}
         <label class="check" style="margin:-6px 0 12px"><input type="checkbox" id="keepLoc" ${keep ? 'checked' : ''}>Keep this location for the next item</label>
-        <label class="field"><span>Purchase price</span><div class="money-input"><input id="price" inputmode="decimal" placeholder="0.00" value="${isNum(prefill) ? Number(prefill).toFixed(2) : ''}"></div>
-          <p class="hint">${sliPrice !== null ? `sliBuy ${s.status === 'sold' ? 'winning bid' : 'price'}: ${money(sliPrice)}` : 'No sliBuy price found.'}</p></label>
+        ${hd ? `${cond.html}<label class="check" style="margin:-6px 0 12px"><input type="checkbox" id="keepCond" ${keepCond ? 'checked' : ''}>Keep this condition for the next item</label>
+          <p class="hint" style="margin:-4px 0 14px">Purchase price stays blank for Home Depot items. The Home Depot price${isNum(e.msrp) ? ` (${money(e.msrp)})` : ''} goes in MSRP.</p>`
+        : `<label class="field"><span>Purchase price</span><div class="money-input"><input id="price" inputmode="decimal" placeholder="0.00" value="${isNum(prefill) ? Number(prefill).toFixed(2) : ''}"></div>
+          <p class="hint">${sliPrice !== null ? `sliBuy ${e.status === 'sold' ? 'winning bid' : 'price'}: ${money(sliPrice)}` : 'No sliBuy price found.'}</p></label>`}
         <label class="field"><span>Notes (optional)</span><textarea id="notes" placeholder="Damage, missing parts, pallet #…"></textarea></label>
         <div id="panelErr"></div>
         <button class="btn btn-primary btn-lg btn-block" id="go" type="submit"></button>
@@ -617,14 +709,27 @@ const PANELS = {
     const goBtn = $('#go'), sel = () => $('#recvLoc').value;
     const label = () => { goBtn.innerHTML = icon('receive') + (it && !CLOSED.includes(it.status) ? 'Update' : 'Receive') + (sel() ? ' → ' + esc(sel()) : ''); };
     pick.wire(panel, () => { label(); if ($('#keepLoc').checked) store.set('sticky.receive', sel()); });
-    $('#keepLoc').onchange = e => { store.set('keep.receive', e.target.checked); if (e.target.checked) store.set('sticky.receive', sel()); };
+    $('#keepLoc').onchange = ev => { store.set('keep.receive', ev.target.checked); if (ev.target.checked) store.set('sticky.receive', sel()); };
+    if (cond) {
+      cond.wire(panel, v => { if ($('#keepCond').checked) store.set('sticky.hdCondition', v); });
+      $('#keepCond').onchange = ev => { store.set('keep.hdCondition', ev.target.checked); if (ev.target.checked) store.set('sticky.hdCondition', cond.value(panel)); };
+    }
     label();
-    $('#recvForm').onsubmit = e => {
-      e.preventDefault();
-      const price = parseMoney($('#price').value);
-      if (Number.isNaN(price) || (price !== null && price < 0)) return toast('Purchase price must be a number.', true);
+    $('#recvForm').onsubmit = ev => {
+      ev.preventDefault();
       if ($('#keepLoc').checked) store.set('sticky.receive', sel());
-      submit('receive', { id: d.id, location: sel(), purchasePrice: price, notes: $('#notes').value.trim(), item: snapshotOf(d) }, goBtn, 'Receiving…');
+      const payload = { id: d.id, location: sel(), notes: $('#notes').value.trim(), item: e.snapshot };
+      if (hd) {
+        const c = cond.value(panel);
+        if (!c) { toast('Pick the condition.', true); $('#recvCond').focus(); return; }
+        if ($('#keepCond').checked) store.set('sticky.hdCondition', c);
+        payload.condition = c;
+      } else {
+        const price = parseMoney($('#price').value);
+        if (Number.isNaN(price) || (price !== null && price < 0)) return toast('Purchase price must be a number.', true);
+        payload.purchasePrice = price;
+      }
+      submit('receive', payload, goBtn, 'Receiving…');
     };
   },
 
@@ -763,7 +868,7 @@ function viewInventory(root, statusArg) {
       <span class="spacer"></span><button class="icon-btn" id="invRefresh" aria-label="Refresh">${icon('refresh')}</button></div>
     <div class="fchips" id="invTabs" role="tablist" aria-label="Status"></div>
     <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-      <input class="input" id="invQ" type="search" placeholder="Search title, Auction ID, location" aria-label="Search inventory" autocomplete="off" enterkeyhint="search"></div>
+      <input class="input" id="invQ" type="search" placeholder="Search title, Auction ID / SKU, location" aria-label="Search inventory" autocomplete="off" enterkeyhint="search"></div>
     <div class="inv-filters">
       <select class="input" id="invLoc" aria-label="Location"></select>
       <select class="input" id="invSort" aria-label="Sort">${INV_SORTS.map(([k, t]) => `<option value="${k}" ${k === f.sort ? 'selected' : ''}>${t}</option>`).join('')}</select>
@@ -874,8 +979,54 @@ function invRow(it, showStatus) {
   return `<li><a href="#/lookup/${esc(it.id)}">
     <span class="mp">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
     <span class="mt"><div>${esc(it.title || 'Auction ' + it.id)}</div>
-      <div>${showStatus ? `<span class="chip mini ${STATUS_CLASS(it.status)}">${esc(it.status || 'Blank')}</span> ` : ''}#${esc(it.id)}${where ? ' · ' + where : ''}${when ? ' · ' + when : ''}</div></span>
+      <div>${showStatus ? `<span class="chip mini ${STATUS_CLASS(it.status)}">${esc(it.status || 'Blank')}</span> ` : ''}${it.source === 'Home Depot' || isHdSku(it.id) ? '<span class="chip mini st-hd">HD</span> ' : ''}#${esc(it.id)}${where ? ' · ' + where : ''}${when ? ' · ' + when : ''}</div></span>
     <span class="mv">${right}</span></a></li>`;
+}
+
+/* =============================== SETTINGS =============================== */
+function viewSettings(root) {
+  const mode = scanMode();
+  const card = (k, title, lines) => `<label class="mode-card ${k === mode ? 'on' : ''}">
+      <input type="radio" name="mode" value="${k}" ${k === mode ? 'checked' : ''}>
+      <span class="mc-dot"></span>
+      <span class="mc-body"><b>${title}</b><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul></span></label>`;
+  root.innerHTML = `
+    <div class="view-head"><div class="ic">${icon('settings')}</div><div><h1>Settings</h1><p>Saved on this phone only — each phone can use its own mode.</p></div></div>
+    <div class="section-label">Scanner mode</div>
+    <div class="mode-list" role="radiogroup" aria-label="Scanner mode">
+      ${card('slibuy', 'sliBuy', ['Scans the Code 128 Auction ID barcode', 'Looks the auction up on sliBuy', 'Receive fills the purchase price from the winning bid'])}
+      ${card('homedepot', 'Home Depot', ['Point at the return label: any barcode on it locks on, then the app reads the <b>100…</b> SKU off the label (any angle)', 'Looks the SKU up on homedepot.com: title, photos, price (saved as MSRP), description', 'Receive asks for the <b>Condition</b>; purchase price stays blank'])}
+    </div>
+    <div class="section-label">Label reader</div>
+    <div class="card pad" id="ocrCard"></div>
+    <p class="defs">Typing a number works in either mode: 10 digits starting with 100 is looked up on Home Depot, anything else on sliBuy. Location barcodes work the same in both modes.</p>`;
+  $$('input[name="mode"]', root).forEach(r => r.onchange = () => {
+    store.set('scanMode', r.value);
+    $$('.mode-card', root).forEach(c => c.classList.toggle('on', c.querySelector('input').checked));
+    drawerUser();
+    warmUp(r.value);
+    toast(`Scanner mode: ${MODES[r.value].name}`);
+    drawOcr();
+  });
+  let watching = false;
+  const drawOcr = () => {
+    const box = $('#ocrCard');
+    if (!box) return;
+    const st = ocrState.status;
+    if (st === 'loading' && !watching) {   // follow a download that's already running (e.g. started by switching mode)
+      watching = true;
+      prepareOcr(() => drawOcr()).then(drawOcr, drawOcr).finally(() => { watching = false; });
+    }
+    box.innerHTML = st === 'ready'
+      ? `<div class="ocr-line"><span class="ok-dot"></span><span><b>Ready on this phone.</b><small>Reads Home Depot labels offline.</small></span></div>`
+      : st === 'loading'
+        ? `<div class="ocr-line"><span class="spinner" style="width:18px;height:18px;border-width:2px"></span><span><b>Downloading… ${Math.round(ocrState.progress * 100)}%</b><small>About 6 MB, one time.</small></span></div><div class="bar"><i style="width:${Math.round(ocrState.progress * 100)}%"></i></div>`
+        : `<div class="ocr-line"><span class="ok-dot off"></span><span><b>${st === 'error' ? 'Download failed' : 'Not downloaded yet'}</b><small>Home Depot mode needs it. About 6 MB, one time — it also downloads by itself the first time you scan a label.</small></span></div>
+           <button class="btn btn-block" id="ocrGet" style="margin-top:12px">${icon('down')}Download now</button>`;
+    const b = $('#ocrGet');
+    if (b) b.onclick = () => { prepareOcr().catch(() => {}); drawOcr(); };
+  };
+  drawOcr();
 }
 
 /* =============================== LOCATIONS =============================== */

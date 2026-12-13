@@ -349,6 +349,37 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' fill='none' stroke='%239aa8bb' stroke-width='2.4' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 34px; }
 .view-head .icon-btn { flex: none; color: var(--muted); }
 
+/* ---------------- Home Depot / settings ---------------- */
+.st-hd { background: #3a1a06; color: #fdba74; border-color: #9a3d08; }
+.mode-line { margin-top: 10px; font-size: 13px; color: var(--dim); }
+.mode-line b { color: var(--muted); }
+.mode-line a { color: var(--muted); }
+.mode-list { display: grid; gap: 10px; }
+.mode-card { display: flex; gap: 14px; padding: 16px; border-radius: 16px; background: var(--surface); border: 2px solid var(--line-soft); cursor: pointer; }
+.mode-card input { position: absolute; opacity: 0; pointer-events: none; }
+.mode-card .mc-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--line); flex: none; margin-top: 1px; display: grid; place-items: center; }
+.mode-card.on { border-color: var(--red); background: linear-gradient(135deg, rgba(239,43,45,.10), var(--surface) 60%); }
+.mode-card.on .mc-dot { border-color: var(--red); }
+.mode-card.on .mc-dot::after { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--red); }
+.mode-card .mc-body > b { font-size: 17px; display: block; margin-bottom: 4px; }
+.mode-card li b { color: var(--text); }
+.mode-card ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.mode-card input:focus-visible + .mc-dot { box-shadow: 0 0 0 3px rgba(91,141,239,.35); }
+.ocr-line { display: flex; gap: 12px; align-items: center; }
+.ocr-line b { display: block; }
+.ocr-line small { display: block; color: var(--dim); font-size: 13px; }
+.ok-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 4px rgba(52,211,153,.18); flex: none; }
+.ok-dot.off { background: var(--dim); box-shadow: none; }
+.bar { height: 6px; border-radius: 6px; background: var(--surface-3); margin-top: 12px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--red); transition: width .2s; }
+.fact .v.desc { white-space: normal; font-weight: 500; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.fact .v.desc ul.hl { margin: 6px 0 0; padding-left: 18px; }
+.scanner.ocr .scan-guide { width: 92%; max-width: 620px; height: 56%; max-height: none; border-radius: 14px; }
+.scanner.ocr .scan-laser { display: none; }
+.scanner.reading .scan-guide { box-shadow: 0 0 0 100vmax rgba(0,0,0,.52), inset 0 0 0 3px #fbbf24; }
+.scanner.reading .scan-guide i { border-color: #fbbf24; }
+#scanRead { width: 100%; }
+
 /* ---------------- sales ---------------- */
 .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; gap: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-soft); margin-bottom: 14px; }
 .seg button { min-height: 42px; border-radius: 10px; font-weight: 700; color: var(--muted); font-size: 15px; }

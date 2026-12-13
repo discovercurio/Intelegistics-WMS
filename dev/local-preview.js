@@ -53,6 +53,18 @@ function detail(pid, id) {
 }
 global.fetch = async (url, opts = {}) => {
   const u = String(url);
+  if (u.includes('homedepot.com')) {   // made-up Home Depot items for any 100… SKU
+    await new Promise(r => setTimeout(r, 300));
+    let m;
+    if ((m = /\/s\/(\d+)/.exec(u))) return new Response('', { status: 302, headers: { location: `/p/Demo-Item-${m[1]}/3${m[1].slice(2)}` } });
+    if (/graphql/.test(u)) {
+      const id = JSON.parse(opts.body).variables.itemId;
+      return new Response(JSON.stringify({ data: { product: { itemId: id, identifiers: { brandName: 'Husky', productLabel: `Demo Steel Wall Shelf ${id}`, itemId: id, modelNumber: 'DEMO-1', canonicalUrl: '/p/Demo/' + id },
+        pricing: { value: 64.99 }, media: { images: [{ url: `http://localhost:${PORT}/icons/icon-512.png?s=<SIZE>`, sizes: ['1000'] }] },
+        details: { description: 'Demo product from the local preview.', highlights: ['Powder-coated steel', 'Holds 75 lbs.'] }, availabilityType: { buyable: true } } } }), { status: 200 });
+    }
+    return new Response('', { status: 404 });
+  }
   if (u.includes('slibuy.com')) {
     await new Promise(r => setTimeout(r, 250));
     if (u.includes('/searchprojects')) {
