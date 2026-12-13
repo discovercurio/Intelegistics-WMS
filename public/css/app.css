@@ -402,6 +402,26 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .move-bar .loc-desc, .move-bar .hint { display: none; }
 .linkish { background: none; border: 0; padding: 0; margin-left: 4px; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
 
+/* ---------------- locations: bulk add, select & print ---------------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.seg.two { grid-template-columns: repeat(2, 1fr); }
+.lb-grid { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px; }
+.lb-grid .field { margin-bottom: 12px; }
+@media (max-width: 420px) { .lb-grid { grid-template-columns: 1fr 1fr; } .lb-grid .field:first-child { grid-column: 1 / -1; } }
+.lb-preview { margin: 4px 0 14px; }
+.lbp-head { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+.lbp-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; }
+.lbp { font: 600 13px/1 var(--mono); padding: 7px 9px; border-radius: 8px; background: var(--surface-3); border: 1px solid var(--line-soft); }
+.lbp.skip { opacity: .55; text-decoration: line-through; }
+.lbp.skip small { font: 500 11px var(--sans, inherit); text-decoration: none; color: var(--amber); }
+.sel-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; margin-bottom: 12px; }
+.sel-head .check { flex: 1; font-weight: 600; color: var(--text); margin: 0; }
+.sel-head #selCount { font-size: 13px; font-variant-numeric: tabular-nums; }
+.loc-row.sel { cursor: pointer; }
+.loc-row.sel input { width: 22px; height: 22px; flex: none; accent-color: var(--red); margin-right: 4px; }
+.loc-row.sel.on { box-shadow: inset 0 0 0 1.5px var(--red); background: rgba(239, 68, 68, .07); }
+.loc-row.sel.off { opacity: .55; cursor: default; }
+
 /* ---------------- bulk receive ---------------- */
 .bulk-text { font: 14px/1.45 var(--mono); min-height: 170px; }
 .bulk-parse { margin-top: -6px; line-height: 1.5; }
@@ -517,10 +537,16 @@ table.data th { color: var(--dim); font-weight: 700; font-size: 12px; text-trans
   body > *:not(.print-area) { display: none !important; }
   html, body { background: #fff !important; color: #000 !important; }
   .print-area { display: block !important; }
-  .label { width: 90mm; padding: 5mm; border: 1px dashed #999; text-align: center; font-family: Arial, sans-serif; page-break-inside: avoid; margin: 0 auto 6mm; }
-  .label img { width: 100%; height: auto; }
-  .label .ln { font-size: 22pt; font-weight: 800; margin-top: 2mm; }
+  .label { width: 90mm; padding: 5mm; border: 1px dashed #999; text-align: center; font-family: Arial, sans-serif; break-inside: avoid; page-break-inside: avoid; margin: 0 auto 6mm; box-sizing: border-box; }
+  .label img { width: 100%; height: auto; max-height: 32mm; object-fit: contain; }
+  .label .ln { font-size: 22pt; font-weight: 800; margin-top: 2mm; word-break: break-word; color: #000 !important; }
   .label .ll { font-size: 11pt; color: #333; }
+  /* Letter / A4: two labels across, cut along the dashed lines */
+  .print-area.pa-sheet { display: grid !important; grid-template-columns: repeat(2, 90mm); gap: 6mm 8mm; justify-content: center; align-content: start; }
+  .pa-sheet .label { margin: 0; }
+  /* label printer: each label on its own page, sized by the printer's label stock */
+  .pa-single .label { border: 0; margin: 0 auto; width: 100%; max-width: 100mm; break-after: page; page-break-after: always; }
+  .pa-single .label:last-child { break-after: auto; page-break-after: auto; }
 }
 
 @media (min-width: 560px) {

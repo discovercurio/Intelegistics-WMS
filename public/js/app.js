@@ -1,8 +1,8 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.5.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.5.0';
-import { scanCode, warmUp } from './scanner.js?v=1.5.0';
-import { prepareOcr, ocrState } from './ocr.js?v=1.5.0';
+import { icon } from './icons.js?v=1.6.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.6.0';
+import { scanCode, warmUp } from './scanner.js?v=1.6.0';
+import { prepareOcr, ocrState } from './ocr.js?v=1.6.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -1020,6 +1020,7 @@ function viewSettings(root) {
 
 /* =============================== LOCATIONS =============================== */
 function viewLocations(root, a, b) {
+  if (a === 'new' && b === 'bulk') return viewLocationBulk(root);
   if (a === 'new') return viewLocationForm(root, null);
   if (a && b === 'edit') return viewLocationForm(root, a);
   if (a) return viewLocationDetail(root, a);
@@ -1028,21 +1029,74 @@ function viewLocations(root, a, b) {
 
 async function viewLocationList(root) {
   const token = current();
+  let selecting = false;
+  const picked = new Set();
   root.innerHTML = `
     <div class="view-head"><div class="ic">${icon('locations')}</div><div><h1>Locations</h1><p>Shelves, bins and rooms. Each gets a barcode you can scan.</p></div></div>
-    <a class="btn btn-primary btn-block" href="#/locations/new" style="margin-bottom:14px">${icon('plus')}Add location</a>
+    <div id="locTools">
+      <a class="btn btn-primary btn-block" href="#/locations/new" style="margin-bottom:10px">${icon('plus')}Add location</a>
+      <div class="btn-row" style="margin-bottom:14px">
+        <a class="btn" href="#/locations/new/bulk">${icon('bulk')}Bulk add</a>
+        <button type="button" class="btn" id="selStart">${icon('print')}Print labels</button>
+      </div>
+    </div>
+    <div class="card sel-head" id="selHead" hidden>
+      <label class="check"><input type="checkbox" id="selAll">Select all</label>
+      <span class="dim" id="selCount"></span>
+      <button type="button" class="btn btn-sm" id="selCancel">Cancel</button>
+    </div>
     <div class="search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><input class="input" id="q" placeholder="Search locations" aria-label="Search locations" autocomplete="off"></div>
-    <div id="locList">${S.locations.length ? '' : skeleton(3, 66)}</div>`;
-  const draw = () => {
+    <div id="locList">${S.locations.length ? '' : skeleton(3, 66)}</div>
+    <div class="move-bar" id="printBar" hidden><div class="card mb-inner">
+      <label class="field"><span>Layout</span><select class="input" id="printLayout">
+        <option value="sheet">Letter / A4 sheet — 2 across, cut apart</option>
+        <option value="single">One label per page — label printer</option></select></label>
+      <button class="btn btn-primary btn-lg btn-block" id="printGo" type="button" disabled></button></div></div>`;
+  const visible = () => {
     const q = $('#q').value.trim().toLowerCase();
-    const list = S.locations.filter(l => !q || [l.short, l.long, l.code, l.address].join(' ').toLowerCase().includes(q));
-    $('#locList').innerHTML = list.length ? `<div class="loc-list">${list.map(l => `
+    return S.locations.filter(l => !q || [l.short, l.long, l.code, l.address].join(' ').toLowerCase().includes(q));
+  };
+  const label = () => {
+    const vis = visible().filter(l => l.code), n = picked.size;
+    $('#selCount').textContent = `${n} selected`;
+    const all = $('#selAll');
+    all.checked = vis.length > 0 && vis.every(l => picked.has(l.short));
+    all.indeterminate = !all.checked && vis.some(l => picked.has(l.short));
+    const go = $('#printGo');
+    go.disabled = !n;
+    go.innerHTML = icon('print') + (n ? `Print ${n} label${n === 1 ? '' : 's'}` : 'Tick the labels to print');
+  };
+  const draw = () => {
+    const list = visible();
+    $('#locList').innerHTML = list.length ? `<div class="loc-list">${list.map(l => selecting ? `
+      <label class="card loc-row sel${picked.has(l.short) ? ' on' : ''}${l.code ? '' : ' off'}">
+        <input type="checkbox" value="${esc(l.short)}" ${picked.has(l.short) ? 'checked' : ''} ${l.code ? '' : 'disabled'} aria-label="Select ${esc(l.short)}">
+        <span class="lr-main"><span class="lr-short">${esc(l.short)}</span><div class="lr-long">${esc(l.long || l.address || '—')}</div><div class="lr-code">${l.code ? esc(l.code) : '<span class="neg">no barcode — nothing to print</span>'}</div></span>
+      </label>` : `
       <a class="card loc-row" href="#/locations/${encodeURIComponent(l.short)}">
         <span class="lr-main"><span class="lr-short">${esc(l.short)}</span><div class="lr-long">${esc(l.long || l.address || '—')}</div><div class="lr-code">${l.code ? esc(l.code) : '<span class="neg">no barcode</span>'}</div></span>
         <span class="count-badge">${l.count ?? 0}<small>items</small></span>${icon('chevron')}
       </a>`).join('')}</div>` : `<div class="card empty">${S.locations.length ? 'No matches.' : 'No locations yet. Add your first one above.'}</div>`;
+    if (selecting) label();
+  };
+  const setSelecting = on => {
+    selecting = on; picked.clear();
+    $('#locTools').hidden = on; $('#selHead').hidden = !on; $('#printBar').hidden = !on;
+    draw();
   };
   $('#q').oninput = draw;
+  $('#selStart').onclick = () => setSelecting(true);
+  $('#selCancel').onclick = () => setSelecting(false);
+  $('#selAll').onchange = ev => { visible().filter(l => l.code).forEach(l => (ev.target.checked ? picked.add(l.short) : picked.delete(l.short))); draw(); };
+  $('#locList').onchange = ev => {
+    const cb = ev.target.closest('input[type=checkbox]'); if (!cb || !selecting) return;
+    cb.checked ? picked.add(cb.value) : picked.delete(cb.value);
+    cb.closest('.loc-row').classList.toggle('on', cb.checked);
+    label();
+  };
+  $('#printLayout').value = store.get('print.layout', 'sheet') === 'single' ? 'single' : 'sheet';
+  $('#printLayout').onchange = ev => store.set('print.layout', ev.target.value);
+  $('#printGo').onclick = () => printLabels(S.locations.filter(l => picked.has(l.short) && l.code));
   if (S.locations.length) draw();
   try { await loadLocations(true); if (!stale(token)) draw(); }
   catch (e) { if (!stale(token)) $('#locList').innerHTML = notice('err', esc(e.message)); }
@@ -1084,7 +1138,148 @@ async function viewLocationDetail(root, short) {
   } catch (e) { if (!stale(token)) $('#items').innerHTML = `<div class="pad">${notice('err', esc(e.message))}</div>`; }
 }
 
-function printLabels(list) {
+/* ---------- Locations › Bulk add ---------- */
+/** Range "A"…"G" or "1"…"20" (type "01" to get 01, 02 …). Returns { items: [...] } or { error }. */
+function expandRange(from, to) {
+  from = String(from || '').trim(); to = String(to || '').trim();
+  if (!from || !to) return { items: [] };
+  if (/^\d+$/.test(from) && /^\d+$/.test(to)) {
+    const a = Number(from), b = Number(to), width = /^0\d/.test(from) ? from.length : 0;
+    if (b < a) return { error: '“To” comes before “From”.' };
+    if (b - a + 1 > 300) return { error: 'That’s more than 300 locations — split it up.' };
+    const out = [];
+    for (let i = a; i <= b; i++) out.push(width ? String(i).padStart(width, '0') : String(i));
+    return { items: out };
+  }
+  if (/^[A-Za-z]$/.test(from) && /^[A-Za-z]$/.test(to) && (from === from.toUpperCase()) === (to === to.toUpperCase())) {
+    const a = from.charCodeAt(0), b = to.charCodeAt(0);
+    if (b < a) return { error: '“To” comes before “From”.' };
+    return { items: Array.from({ length: b - a + 1 }, (_, i) => String.fromCharCode(a + i)) };
+  }
+  return { error: 'Use two numbers (1 to 20) or two letters (A to G).' };
+}
+
+/** "short<TAB>long", "short | long" or "short, long" per line. */
+function parseLocLines(text) {
+  return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+    const m = /^(.*?)\s*(?:\t|\s\|\s|,)\s*(.*)$/.exec(l);
+    return m ? { short: m[1].trim(), long: m[2].trim() } : { short: l, long: '' };
+  }).filter(x => x.short);
+}
+
+async function viewLocationBulk(root) {
+  const token = current();
+  root.innerHTML = skeleton(1, 320);
+  try { await loadLocations(); } catch { /* the cached list is used */ }
+  if (stale(token)) return;
+  $('#pageTitle').textContent = 'Bulk add locations';
+  const addresses = [...new Set(S.locations.map(l => (l.address || '').trim()).filter(Boolean))];
+  const mode = () => (store.get('locBulk.mode', 'range') === 'list' ? 'list' : 'range');
+  root.innerHTML = `
+    <div class="view-head"><div class="ic">${icon('bulk')}</div><div><h1>Bulk add locations</h1><p>Create several locations at one address, each with its own barcode label.</p></div></div>
+    <form class="card panel" id="lbForm" autocomplete="off">
+      <label class="field"><span>Address *</span><textarea id="lbAddr" placeholder="Street, city — where these locations are">${esc(store.get('locBulk.address', ''))}</textarea></label>
+      ${addresses.length ? `<label class="field" style="margin-top:-6px"><span class="sr-only">Copy an address</span><select class="input" id="lbAddrPick"><option value="">Copy an address from an existing location…</option>${addresses.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>` : ''}
+      <div class="field"><span>Names</span>
+        <div class="seg two" role="tablist"><button type="button" data-mode="range">Range</button><button type="button" data-mode="list">List</button></div></div>
+      <div id="lbRange">
+        <div class="lb-grid">
+          <label class="field"><span>Prefix</span><input class="input mono" id="lbPrefix" placeholder="Home-3301-" autocapitalize="characters" spellcheck="false"></label>
+          <label class="field"><span>From</span><input class="input mono" id="lbFrom" placeholder="A" autocapitalize="characters" spellcheck="false"></label>
+          <label class="field"><span>To</span><input class="input mono" id="lbTo" placeholder="G" autocapitalize="characters" spellcheck="false"></label>
+          <label class="field"><span>Suffix</span><input class="input mono" id="lbSuffix" placeholder="" autocapitalize="characters" spellcheck="false"></label>
+        </div>
+        <label class="field"><span>Long name (optional)</span><input class="input" id="lbLong" placeholder="Garage · Shelf {n}"></label>
+        <p class="hint" style="margin:-6px 0 14px">From/To are two numbers (type <b>01</b> to get 01, 02 … 10) or two letters. In the long name, <b>{n}</b> becomes that number or letter.</p>
+      </div>
+      <div id="lbList" hidden>
+        <label class="field"><span>One location per line</span><textarea id="lbLines" class="bulk-text" rows="7" wrap="off" spellcheck="false" placeholder="G-01, Garage shelf 1&#10;G-02, Garage shelf 2&#10;CAGE-2"></textarea></label>
+        <p class="hint" style="margin:-6px 0 14px">Short name first; a long name can follow after a comma, a tab (paste from Excel) or “ | ”.</p>
+      </div>
+      <label class="field"><span>Notes for every location (optional)</span><input class="input" id="lbNotes" maxlength="300"></label>
+      <label class="check"><input type="checkbox" id="lbCodes" ${store.get('locBulk.codes', true) ? 'checked' : ''}>Give each a new barcode (the next LOC numbers)</label>
+      <div class="lb-preview" id="lbPreview"></div>
+      <div id="panelErr"></div>
+      <button class="btn btn-primary btn-lg btn-block" id="lbGo" type="submit" disabled>${icon('plus')}Add locations</button>
+    </form>
+    <div id="lbResult"></div>`;
+
+  let names = [], err = '';
+  const setMode = m => {
+    store.set('locBulk.mode', m);
+    $$('.seg button', root).forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+    $('#lbRange').hidden = m !== 'range'; $('#lbList').hidden = m !== 'list';
+    refresh();
+  };
+  function refresh() {
+    err = '';
+    if (mode() === 'range') {
+      const r = expandRange($('#lbFrom').value, $('#lbTo').value);
+      err = r.error || '';
+      const pre = $('#lbPrefix').value, suf = $('#lbSuffix').value, long = $('#lbLong').value.trim();
+      names = (r.items || []).map(n => ({ short: (pre + n + suf).trim(), long: long ? long.replace(/\{n\}/gi, n) : '' }));
+    } else names = parseLocLines($('#lbLines').value);
+    const seen = new Set(), rows = names.map(x => {
+      const k = x.short.toLowerCase();
+      const why = x.short.length > 24 ? 'too long' : seen.has(k) ? 'listed twice' : locByShort(x.short) ? 'already exists' : '';
+      seen.add(k);
+      return { ...x, why };
+    });
+    const ok = rows.filter(x => !x.why);
+    const addr = $('#lbAddr').value.trim();
+    $('#lbPreview').innerHTML = err ? notice('warn', esc(err)) : rows.length ? `
+      <div class="lbp-head"><b>${ok.length}</b> new location${ok.length === 1 ? '' : 's'}${rows.length > ok.length ? ` · ${rows.length - ok.length} skipped` : ''}</div>
+      <div class="lbp-list">${rows.slice(0, 300).map(x => `<span class="lbp${x.why ? ' skip' : ''}" title="${esc(x.why || x.long)}">${esc(x.short)}${x.why ? ` <small>${esc(x.why)}</small>` : ''}</span>`).join('')}</div>` : '';
+    const go = $('#lbGo');
+    go.disabled = !ok.length || !!err || !addr;
+    go.innerHTML = icon('plus') + (!addr && ok.length ? 'Enter the address' : ok.length ? `Add ${ok.length} location${ok.length === 1 ? '' : 's'}` : 'Add locations');
+  }
+  $$('.seg button', root).forEach(b => { b.onclick = () => setMode(b.dataset.mode); });
+  ['lbFrom', 'lbTo', 'lbPrefix', 'lbSuffix', 'lbLong', 'lbLines', 'lbAddr'].forEach(id => { $('#' + id).oninput = refresh; });
+  if ($('#lbAddrPick')) $('#lbAddrPick').onchange = ev => { if (ev.target.value) { $('#lbAddr').value = ev.target.value; ev.target.value = ''; refresh(); } };
+  $('#lbCodes').onchange = ev => store.set('locBulk.codes', ev.target.checked);
+  setMode(mode());
+
+  $('#lbForm').onsubmit = async ev => {
+    ev.preventDefault();
+    refresh();
+    const address = $('#lbAddr').value.trim();
+    if (!address) return toast('Enter the address first.', true);
+    const list = names.filter(x => x.short && x.short.length <= 24);
+    if (!list.length) return;
+    const btn = $('#lbGo');
+    busyBtn(btn, true, `Adding ${list.length}…`);
+    $('#panelErr').innerHTML = '';
+    try {
+      const r = await call('locationAddMany', { locations: list, address, notes: $('#lbNotes').value.trim(), codes: $('#lbCodes').checked });
+      if (stale(token)) return;
+      store.set('locBulk.address', address);
+      S.locations = r.locations; S.locAt = Date.now(); store.set('locations', S.locations);
+      const added = r.added || [], skipped = r.skipped || [], printable = added.filter(l => l.code);
+      $('#lbResult').innerHTML = `
+        <div class="section-label">Added</div>
+        <div class="card pad">
+          ${notice(skipped.length ? 'warn' : 'ok', `Added <b>${added.length}</b> location${added.length === 1 ? '' : 's'} at ${esc(address.split('\n')[0])}.` +
+            (skipped.length ? `<br>${skipped.length} skipped: ${skipped.slice(0, 8).map(x => `${esc(x.short)} (${esc(x.reason)})`).join(', ')}${skipped.length > 8 ? '…' : ''}` : '') +
+            (r.slow ? '<br><small>Your Apps Script is older than v1.6.0, so they were added one at a time. Paste the new Code.gs and deploy a new version to add them in one step.</small>' : ''))}
+          <div class="btn-row" style="margin-top:12px">
+            ${printable.length ? `<button type="button" class="btn btn-primary" id="lbPrint">${icon('print')}Print ${printable.length} label${printable.length === 1 ? '' : 's'}</button>` : ''}
+            <a class="btn" href="#/locations">${icon('locations')}All locations</a>
+          </div>
+        </div>`;
+      if ($('#lbPrint')) $('#lbPrint').onclick = () => printLabels(printable);
+      toast(`Added ${added.length} location${added.length === 1 ? '' : 's'}`);
+      if (mode() === 'list') $('#lbLines').value = ''; else { $('#lbFrom').value = ''; $('#lbTo').value = ''; }
+      busyBtn(btn, false);
+      refresh();
+      $('#lbResult').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } catch (ex) { busyBtn(btn, false); refresh(); $('#panelErr').innerHTML = notice('err', esc(ex.message)); }
+  };
+}
+
+function printLabels(list, layout = store.get('print.layout', 'sheet')) {
+  if (!list.length) return toast('No labels to print.', true);
+  $('#printArea').className = 'print-area ' + (layout === 'single' ? 'pa-single' : 'pa-sheet');
   $('#printArea').innerHTML = list.map(l => `<div class="label"><img src="${barcodeUrl(l.code)}" alt=""><div class="ln">${esc(l.short)}</div>${l.long ? `<div class="ll">${esc(l.long)}</div>` : ''}</div>`).join('');
   const imgs = $$('#printArea img');
   Promise.all(imgs.map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))).then(() => setTimeout(() => window.print(), 50));
@@ -1297,16 +1492,19 @@ async function viewMove(root, a, b) {
     try {
       const r = await call('moveMany', { ids, to: dest });
       if (stale(token)) return;
-      const moved = r.moved || [], skipped = r.skipped || [];
+      const moved = r.moved || [], notRun = (r.skipped || []).filter(x => /^not run/i.test(x.reason)).map(x => x.id);
+      const skipped = (r.skipped || []).filter(x => !notRun.includes(x.id));
       const fromWas = from;
       picked.clear();
+      notRun.forEach(id => picked.add(id));   // left over when the server ran out of time: still ticked, tap Move again
       S.locAt = 0; S.invAt = 0;
       loadLocations(true).catch(() => {});
-      const skipTxt = skipped.length ? `<br>${skipped.length} not moved: ${skipped.slice(0, 6).map(s => `${esc(s.id)} (${esc(s.reason)})`).join(', ')}${skipped.length > 6 ? '…' : ''}` : '';
-      const canUndo = !isUndo && moved.length && fromWas !== NO_LOC;
-      $('#moveMsg').innerHTML = notice(skipped.length ? 'warn' : 'ok',
+      const skipTxt = (skipped.length ? `<br>${skipped.length} not moved: ${skipped.slice(0, 6).map(s => `${esc(s.id)} (${esc(s.reason)})`).join(', ')}${skipped.length > 6 ? '…' : ''}` : '')
+        + (notRun.length ? `<br><b>${notRun.length} not done yet</b> — they’re still ticked. Tap <b>Move</b> again to finish.` : '');
+      const canUndo = !isUndo && moved.length && fromWas !== NO_LOC && !notRun.length;
+      $('#moveMsg').innerHTML = notice(skipped.length || notRun.length ? 'warn' : 'ok',
         `${isUndo ? 'Moved back:' : 'Moved'} <b>${moved.length}</b> item${moved.length === 1 ? '' : 's'} ${isUndo ? 'to' : 'from ' + esc(fromLabel(fromWas)) + ' to'} <b>${esc(r.to || dest)}</b>.${skipTxt}` +
-        (canUndo ? ` <button type="button" class="linkish" id="mvUndo">Undo</button>` : '') + (r.slow ? '<br><small>Paste the new Code.gs into Apps Script to make big moves a single step.</small>' : ''));
+        (canUndo ? ` <button type="button" class="linkish" id="mvUndo">Undo</button>` : '') + (r.slow ? '<br><small>Your Apps Script is older than v1.5.0, so items moved one at a time. Paste the new Code.gs and deploy a new version to move them all in one step.</small>' : ''));
       undo = canUndo ? { ids: moved.map(m => m.id), to: fromWas } : null;
       if (undo) $('#mvUndo').onclick = () => doMove(null, undo.ids, undo.to, true);
       toast(`${isUndo ? 'Moved back' : 'Moved'} ${moved.length} → ${r.to || dest}`);

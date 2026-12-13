@@ -11,7 +11,7 @@ const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 const homedepot = require('../lib/homedepot');
 
-const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'dispose', 'list', 'sell', 'scrap',
+const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'locationAddMany', 'dispose', 'list', 'sell', 'scrap',
   'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
@@ -29,6 +29,7 @@ module.exports = async function handler(req, res) {
 
     if (action === 'lookup') return send(res, 200, { ok: true, data: await lookup(data, ctx) });
     if (action === 'moveMany') return send(res, 200, { ok: true, data: await moveMany(data, ctx) });
+    if (action === 'locationAddMany') return send(res, 200, { ok: true, data: await locationAddMany(data, ctx) });
 
     // Receiving (or closing out an item that was never received) needs the product details for the new row.
     if (!data.item && (action === 'receive' || (CREATES.has(action) && data.create))) {
@@ -76,7 +77,7 @@ async function moveMany(data, ctx) {
   const ids = [...new Set((Array.isArray(data.ids) ? data.ids : []).map(cleanId).filter(Boolean))];
   const moved = [], skipped = [], started = Date.now();
   for (const id of ids) {
-    if (Date.now() - started > 45000) { skipped.push({ id, reason: 'not run — took too long, move the rest again' }); continue; }
+    if (Date.now() - started > 45000) { skipped.push({ id, reason: 'not run yet' }); continue; }
     try {
       const r = await callGas('move', { id, to: data.to }, ctx);
       if (r.unchanged) skipped.push({ id, reason: 'already at ' + data.to });
@@ -84,6 +85,34 @@ async function moveMany(data, ctx) {
     } catch (err) { skipped.push({ id, reason: err.message }); }
   }
   return { to: data.to, moved, skipped, slow: true };
+}
+
+/**
+ * Admin › Locations › Bulk add. Apps Script v1.6.0+ adds them all in one step; an older script gets one
+ * locationSave per location (slower; stops after ~45 s and reports the rest as not run yet).
+ */
+async function locationAddMany(data, ctx) {
+  try { return await callGas('locationAddMany', data, ctx); }
+  catch (e) {
+    if (!/Unknown action/i.test(e.message)) throw e;
+  }
+  const list = (Array.isArray(data.locations) ? data.locations : []).slice(0, 300);
+  const added = [], skipped = [], started = Date.now();
+  let next = 0;
+  if (data.codes !== false) next = Number((/^LOC(\d+)$/i.exec((await callGas('nextCode', {}, ctx)).code || '') || [])[1]) || 1;
+  let locations = null;
+  for (const x of list) {
+    const short = String((x && x.short) || '').trim();
+    if (!short) continue;
+    if (Date.now() - started > 45000) { skipped.push({ short, reason: 'not run yet' }); continue; }
+    try {
+      const code = data.codes === false ? '' : 'LOC' + String(next).padStart(5, '0');
+      const r = await callGas('locationSave', { short, long: (x && x.long) || '', code, address: data.address || '', notes: data.notes || '' }, ctx);
+      added.push(r.location); locations = r.locations;
+      if (code) next++;
+    } catch (err) { skipped.push({ short, reason: err.message }); }
+  }
+  return { added, skipped, locations: locations || (await callGas('locations', {}, ctx)).locations, slow: true };
 }
 
 /** Product details for a new Inventory row (same fields either source fills). */

@@ -14,7 +14,7 @@ function makeServices() {
 
   class Sheet {
     constructor(name) { this.name = name; this.rows = []; this.maxRows = 1000; this.maxCols = 26; }
-    setRowHeight() {} setColumnWidth() {} setFrozenRows() {} setFrozenColumns() {} setConditionalFormatRules() {}
+    setRowHeight() {} setRowHeights() {} setColumnWidth() {} setFrozenRows() {} setFrozenColumns() {} setConditionalFormatRules() {}
     getName() { return this.name; }
     setName(n) { this.name = n; }
     cell(r, c) { this.rows[r - 1] = this.rows[r - 1] || []; this.rows[r - 1][c - 1] = this.rows[r - 1][c - 1] || { v: '', f: '' }; return this.rows[r - 1][c - 1]; }
