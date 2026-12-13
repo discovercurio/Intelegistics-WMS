@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<title>Intelegistics WMS</title>
+<meta name="description" content="Intelegistics warehouse management">
+<meta name="theme-color" content="#0d131b">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex, nofollow">
+<!-- Home-screen app: no browser bars, dark status bar -->
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WMS">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/icons/favicon.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preload" as="image" href="/img/logo-wide-sm.png">
+<link rel="stylesheet" href="/css/app.css?v=1.0.0">
+</head>
+<body>
+
+<!-- ============ Splash (while checking the session) ============ -->
+<div id="splash" class="splash"><img src="/icons/mark-128.png" alt="" width="88" height="88"><div class="spinner"></div></div>
+
+<!-- ============ Login ============ -->
+<section id="login" class="login" hidden>
+  <div class="login-inner">
+    <img class="login-logo" src="/img/logo-wide.png" alt="Intelegistics WMS" width="520" height="168">
+    <p class="login-sub">Warehouse Management System</p>
+    <form id="loginForm" class="card login-card" autocomplete="on" novalidate>
+      <label class="field"><span>Username</span>
+        <input id="loginUser" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+      </label>
+      <label class="field"><span>Password</span>
+        <div class="pw-wrap">
+          <input id="loginPass" name="password" type="password" autocomplete="current-password" required>
+          <button type="button" class="pw-toggle" id="pwToggle" aria-label="Show password"></button>
+        </div>
+      </label>
+      <p class="form-error" id="loginError" role="alert"></p>
+      <button class="btn btn-primary btn-block" id="loginBtn" type="submit">Sign in</button>
+    </form>
+    <p class="login-foot">Authorized Intelegistics users only. Sign-ins, IP address and location are logged.</p>
+  </div>
+</section>
+
+<!-- ============ App ============ -->
+<div id="app" class="app" hidden>
+  <header class="topbar">
+    <button class="icon-btn" id="menuBtn" aria-label="Open menu" aria-controls="drawer" aria-expanded="false"></button>
+    <a class="topbar-title" href="#/home"><img src="/icons/mark-64.png" alt="" width="30" height="30"><span id="pageTitle">Home</span></a>
+    <button class="avatar" id="avatarBtn" aria-label="Account"></button>
+  </header>
+
+  <div class="scrim" id="scrim" hidden></div>
+  <nav class="drawer" id="drawer" aria-label="Main menu" aria-hidden="true">
+    <div class="drawer-head">
+      <img src="/img/logo-wide-sm.png" alt="Intelegistics WMS" width="260" height="84">
+      <div class="drawer-user"><span class="dot"></span><span id="drawerUser"></span></div>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+    <div class="drawer-foot">
+      <div class="gps-line" id="gpsLine"></div>
+      <button class="btn btn-ghost btn-block" id="logoutBtn"></button>
+      <div class="ver">Intelegistics WMS v1.0.0</div>
+    </div>
+  </nav>
+
+  <main id="view" class="view" tabindex="-1"></main>
+</div>
+
+<!-- ============ Scanner ============ -->
+<div id="scanner" class="scanner" hidden aria-modal="true" role="dialog" aria-label="Barcode scanner">
+  <video id="scanVideo" playsinline muted autoplay></video>
+  <div class="scan-shade"><div class="scan-guide" id="scanGuide"><i></i><i></i><i></i><i></i><div class="scan-laser"></div></div></div>
+  <div class="scan-top">
+    <button class="icon-btn round" id="scanClose" aria-label="Close scanner"></button>
+    <div class="scan-title" id="scanTitle">Scan</div>
+    <button class="icon-btn round" id="scanTorch" aria-label="Flashlight" hidden></button>
+  </div>
+  <div class="scan-bottom">
+    <div class="scan-hint" id="scanHint"></div>
+    <div class="scan-zoom" id="scanZoomRow" hidden><span>1×</span><input type="range" id="scanZoom" aria-label="Zoom"><span id="scanZoomVal">1×</span></div>
+    <div class="scan-actions">
+      <label class="btn btn-glass"><input type="file" accept="image/*" capture="environment" id="scanPhoto" hidden><span id="scanPhotoLbl"></span></label>
+      <button class="btn btn-glass" id="scanType"></button>
+    </div>
+    <div class="scan-help" id="scanHelp" hidden></div>
+  </div>
+</div>
+
+<!-- ============ Bottom sheet / dialogs ============ -->
+<div id="sheetScrim" class="sheet-scrim" hidden></div>
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" hidden><div class="sheet-grip"></div><div id="sheetBody"></div></div>
+
+<!-- ============ Photo viewer ============ -->
+<div id="lightbox" class="lightbox" hidden><img id="lightboxImg" alt=""><button class="icon-btn round" id="lightboxClose" aria-label="Close photo"></button></div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="printArea" class="print-area" aria-hidden="true"></div>
+
+<script type="module" src="/js/app.js?v=1.0.0"></script>
+</body>
+</html>
