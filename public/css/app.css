@@ -73,7 +73,7 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .btn-lg { min-height: 58px; font-size: 17px; border-radius: 16px; }
 .btn-sm { min-height: 38px; padding: 0 12px; font-size: 14px; border-radius: 10px; }
 .btn .spin { width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff; animation: spin .7s linear infinite; }
-.btn-row { display: flex; gap: 10px; }
+.btn-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .btn-row > * { flex: 1; }
 
 .icon-btn { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; color: var(--text); }
@@ -385,6 +385,22 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .trace pre { margin: 0 14px 10px; padding: 10px; border-radius: 10px; background: var(--bg-deep); border: 1px solid var(--line); font: 12px/1.45 var(--mono);
   color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
 .trace .btn { margin: 0 14px 14px; }
+
+/* ---------------- move (by location) ---------------- */
+.move-card { overflow: hidden; }
+.move-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--line-soft); }
+.move-head .check { font-weight: 600; color: var(--text); }
+.move-head #mvCount { font-size: 13px; font-variant-numeric: tabular-nums; }
+.mv-filter { padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
+.move-list li > label { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line-soft); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.move-list li:first-child > label { border-top: 0; }
+.move-list li > label input { width: 22px; height: 22px; flex: none; accent-color: var(--red); }
+.move-list li.on > label { background: rgba(239, 68, 68, .09); }
+.move-bar { position: sticky; bottom: 0; z-index: 5; margin-top: 14px; padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(to top, var(--bg) 70%, transparent); }
+.move-bar .mb-inner { padding: 12px 14px; box-shadow: 0 -8px 24px rgba(0,0,0,.35); }
+.move-bar .field { margin-bottom: 10px; }
+.move-bar .loc-desc, .move-bar .hint { display: none; }
+.linkish { background: none; border: 0; padding: 0; margin-left: 4px; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
 
 /* ---------------- bulk receive ---------------- */
 .bulk-text { font: 14px/1.45 var(--mono); min-height: 170px; }

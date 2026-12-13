@@ -11,7 +11,7 @@ const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 const homedepot = require('../lib/homedepot');
 
-const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'dispose', 'list', 'sell', 'scrap',
+const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'dispose', 'list', 'sell', 'scrap',
   'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
@@ -28,6 +28,7 @@ module.exports = async function handler(req, res) {
     if (data.bulk === true) ctx.source = 'Bulk';   // Log tab shows these came from Admin › Bulk receive
 
     if (action === 'lookup') return send(res, 200, { ok: true, data: await lookup(data, ctx) });
+    if (action === 'moveMany') return send(res, 200, { ok: true, data: await moveMany(data, ctx) });
 
     // Receiving (or closing out an item that was never received) needs the product details for the new row.
     if (!data.item && (action === 'receive' || (CREATES.has(action) && data.create))) {
@@ -61,6 +62,28 @@ async function lookup(data, ctx) {
   const pid = sheet.item && sheet.item.productId;
   if (sli && !sli.found && pid) sli = await slibuy.lookup(id, pid).catch(e => ({ ok: false, id, error: e.message }));
   return { id, source: 'sliBuy', slibuy: sli, item: sheet.item, history: sheet.history };
+}
+
+/**
+ * Move screen: all ticked items to one location. Apps Script v1.5.0+ does it in one step; an older script gets
+ * one move per item (slower, and stops after ~45 s so the function doesn't time out).
+ */
+async function moveMany(data, ctx) {
+  try { return await callGas('moveMany', data, ctx); }
+  catch (e) {
+    if (!/Unknown action/i.test(e.message)) throw e;
+  }
+  const ids = [...new Set((Array.isArray(data.ids) ? data.ids : []).map(cleanId).filter(Boolean))];
+  const moved = [], skipped = [], started = Date.now();
+  for (const id of ids) {
+    if (Date.now() - started > 45000) { skipped.push({ id, reason: 'not run — took too long, move the rest again' }); continue; }
+    try {
+      const r = await callGas('move', { id, to: data.to }, ctx);
+      if (r.unchanged) skipped.push({ id, reason: 'already at ' + data.to });
+      else moved.push({ id, from: '' });
+    } catch (err) { skipped.push({ id, reason: err.message }); }
+  }
+  return { to: data.to, moved, skipped, slow: true };
 }
 
 /** Product details for a new Inventory row (same fields either source fills). */

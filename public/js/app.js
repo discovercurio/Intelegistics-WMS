@@ -1,8 +1,8 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.4.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.4.0';
-import { scanCode, warmUp } from './scanner.js?v=1.4.0';
-import { prepareOcr, ocrState } from './ocr.js?v=1.4.0';
+import { icon } from './icons.js?v=1.5.0';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.5.0';
+import { scanCode, warmUp } from './scanner.js?v=1.5.0';
+import { prepareOcr, ocrState } from './ocr.js?v=1.5.0';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -59,7 +59,7 @@ const ROUTES = {
   lookup: { section: 'WMS', title: 'Look up', icon: 'search', desc: 'sliBuy details + inventory status', render: (r, a, b) => viewFlow(r, 'lookup', a, b) },
   inventory: { section: 'WMS', title: 'Inventory', icon: 'inventory', desc: 'Browse the Inventory tab by status', render: viewInventory },
   receive: { section: 'WMS', title: 'Receive', icon: 'receive', desc: 'Add to inventory · optional location', render: (r, a, b) => viewFlow(r, 'receive', a, b) },
-  move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Change an item’s location', render: (r, a, b) => viewFlow(r, 'move', a, b) },
+  move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Pick a location · move many items at once', render: viewMove },
   dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a, b) => viewFlow(r, 'dispose', a, b) },
   list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a, b) => viewFlow(r, 'list', a, b) },
   sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a, b) => viewFlow(r, 'sell', a, b) },
@@ -366,7 +366,7 @@ async function viewHome(root) {
       <div class="stat"><div class="k">Gross · 7d</div><div class="v">${moneyShort(wk.gross)}</div><div class="s">${wk.sold || 0} sold · ${wk.scrapped || 0} scrapped</div></div>
       <div class="stat"><div class="k">Net · 7d</div><div class="v ${wk.net < 0 ? 'neg' : wk.net > 0 ? 'pos' : ''}">${moneyShort(wk.net)}</div><div class="s">after ${moneyShort(wk.cogs)} cost</div></div>`;
     $$('#stats .stat').forEach((el, i) => { el.style.cursor = 'pointer'; el.onclick = () => go(['inventory/Stocked', 'inventory/Listed', 'sales', 'sales'][i]); });
-    if (s.unassigned) $('#homeNotice').innerHTML = `<div style="margin-top:12px">${notice('warn', `<b>${s.unassigned}</b> item${s.unassigned === 1 ? ' has' : 's have'} no location. Use <a href="#/move">Move</a> to shelve ${s.unassigned === 1 ? 'it' : 'them'}.`)}</div>`;
+    if (s.unassigned) $('#homeNotice').innerHTML = `<div style="margin-top:12px">${notice('warn', `<b>${s.unassigned}</b> item${s.unassigned === 1 ? ' has' : 's have'} no location. Use <a href="#/move/unassigned">Move</a> to shelve ${s.unassigned === 1 ? 'it' : 'them'}.`)}</div>`;
     $('#feed').innerHTML = s.recent.length ? `<ul class="feed">${s.recent.map(feedRow).join('')}</ul>` : '<div class="empty">No activity yet. Receive your first item to get started.</div>';
   } catch (e) {
     if (stale(token)) return;
@@ -387,7 +387,6 @@ function feedRow(r) {
 const FLOW = {
   lookup: { verb: 'Look up' },
   receive: { verb: 'Receive', rapid: true },
-  move: { verb: 'Move', rapid: true },
   dispose: { verb: 'Dispose' },
   list: { verb: 'List' },
   sell: { verb: 'Sell' },
@@ -407,9 +406,8 @@ function viewFlow(root, kind, argId, flag) {
         <button class="btn" type="submit">Go</button>
       </form>
       <div class="mode-line">Scanner: <b>${MODES[scanMode()].name}</b> · <a href="#/settings">change</a></div>
-      ${F.rapid ? `<label class="switch rapid"><span><b>Rapid ${kind === 'receive' ? 'receive' : 'move'}</b><small>${kind === 'receive'
-        ? (hdMode ? 'Receive each label instantly with the condition and location below, then reopen the camera.' : 'Receive each scan instantly at the sliBuy winning bid, then reopen the camera.')
-        : 'Move each scan instantly to the destination, then reopen the camera.'}</small></span><input type="checkbox" id="rapid" ${store.get(rapidKey, false) ? 'checked' : ''}></label>` : ''}
+      ${F.rapid ? `<label class="switch rapid"><span><b>Rapid receive</b><small>${hdMode
+        ? 'Receive each label instantly with the condition and location below, then reopen the camera.' : 'Receive each scan instantly at the sliBuy winning bid, then reopen the camera.'}</small></span><input type="checkbox" id="rapid" ${store.get(rapidKey, false) ? 'checked' : ''}></label>` : ''}
     </div>
     <div id="sticky"></div>
     <div id="flowOut" style="margin-top:14px"></div>`;
@@ -532,12 +530,6 @@ function viewFlow(root, kind, argId, flag) {
       }
       if (e.winningBid === null) return pause(e.live ? 'This auction is still live on sliBuy — enter what you paid.' : 'No sliBuy winning bid found — enter the purchase price.');
       submit('receive', { id: d.id, location: loc, purchasePrice: e.winningBid, item: e.snapshot });
-    } else if (kind === 'move') {
-      if (!loc) return pause('Choose a destination at the top first.');
-      if (!item) return pause('Not in inventory — receive it first.');
-      if (CLOSED.includes(item.status)) return pause(`Item is ${item.status} — confirm the move by hand.`);
-      if (item.location && item.location.toLowerCase() === loc.toLowerCase()) { toast(`Already at ${loc}`); return setTimeout(() => { if (!stale(token0)) startScan(); }, 900); }
-      submit('move', { id: d.id, to: loc });
     }
   }
 
@@ -549,7 +541,6 @@ function flowIntro(kind) {
   return {
     lookup: `Scan ${what} to see its ${scanMode() === 'homedepot' ? 'Home Depot' : 'sliBuy'} listing and where it stands in inventory.`,
     receive: `Scan ${what} to add it to inventory. Optionally scan a location barcode.`,
-    move: `Scan ${what}, then scan or pick its new location.`,
     dispose: 'Marks the item Destroyed and records $0 sold.',
     list: 'Marks the item Listed (overwrites its status).',
     sell: `Scan ${what} and enter what it sold for.`,
@@ -762,39 +753,6 @@ const PANELS = {
       }
       submit('receive', payload, goBtn, 'Receiving…');
     };
-  },
-
-  move(panel, st, { submit }) {
-    const d = st.data, it = d.item;
-    if (!it) {
-      panel.innerHTML = notice('warn', 'This item isn’t in inventory yet.') + `<a class="btn btn-primary btn-block" style="margin-top:12px" href="#/receive/${d.id}">${icon('receive')}Receive it</a>`;
-      return;
-    }
-    const cur = it.location ? locByShort(it.location) : null;
-    const keep = store.get('keep.move', true);
-    const pick = locationPicker('moveTo', keep ? store.get('sticky.move', '') : '', 'Move to', { none: '— Choose destination —' });
-    const closed = CLOSED.includes(it.status);
-    panel.innerHTML = `
-      <div class="card panel" id="moveCard">
-        <div class="label">Current location</div>
-        <div class="loc-big"><span class="lb-ic">${icon('locations')}</span><span><b>${esc(it.location || 'None')}</b><small>${esc(cur ? [cur.long, cur.address].filter(Boolean).join(' · ') : it.location ? 'Not on the Locations tab' : 'Not shelved yet')}</small></span></div>
-        <div class="arrow-down">${icon('down')}</div>
-        ${pick.html}
-        <label class="check" style="margin:-6px 0 12px"><input type="checkbox" id="keepLoc" ${keep ? 'checked' : ''}>Keep this destination for the next item</label>
-        ${closed ? notice('warn', `This item is <b>${esc(it.status)}</b>. Moving it doesn’t change that.`) + '<div style="height:12px"></div>' : ''}
-        <div id="panelErr"></div>
-        <button class="btn btn-primary btn-lg btn-block" id="go"></button>
-      </div>`;
-    const goBtn = $('#go'), sel = () => $('#moveTo').value;
-    const label = () => {
-      const same = sel() && it.location && sel().toLowerCase() === it.location.toLowerCase();
-      goBtn.disabled = !sel() || same;
-      goBtn.innerHTML = icon('move') + (!sel() ? 'Choose a destination' : same ? 'Already here' : 'Move to ' + esc(sel()));
-    };
-    pick.wire(panel, () => { label(); if ($('#keepLoc').checked) store.set('sticky.move', sel()); });
-    $('#keepLoc').onchange = e => { store.set('keep.move', e.target.checked); if (e.target.checked) store.set('sticky.move', sel()); };
-    label();
-    goBtn.onclick = () => submit('move', { id: d.id, to: sel(), force: closed }, goBtn, 'Moving…');
   },
 
   dispose(panel, st, { submit }) {
@@ -1103,7 +1061,7 @@ async function viewLocationDetail(root, short) {
   root.innerHTML = `
     <div class="view-head"><div class="ic">${icon('locations')}</div><div><h1>${esc(l.short)}</h1><p>${esc(l.long || 'No long name')}</p></div></div>
     <div class="barcode-card">${l.code ? `<img src="${barcodeUrl(l.code)}" alt="Barcode ${esc(l.code)}"><div class="bc-name">${esc(l.short)}</div>${l.long ? `<div class="bc-long">${esc(l.long)}</div>` : ''}` : '<div class="bc-empty">No barcode yet — tap Edit to scan or generate one.</div>'}</div>
-    <div class="btn-row" style="margin-top:12px">${l.code ? `<button class="btn" id="print">${icon('print')}Print label</button>` : ''}<a class="btn" href="#/locations/${encodeURIComponent(l.short)}/edit">${icon('edit')}Edit</a></div>
+    <div class="btn-row" style="margin-top:12px">${l.code ? `<button class="btn" id="print">${icon('print')}Print label</button>` : ''}<a class="btn" href="#/locations/${encodeURIComponent(l.short)}/edit">${icon('edit')}Edit</a><a class="btn" href="#/move/loc/${encodeURIComponent(l.short)}">${icon('move')}Move items</a></div>
     <div class="card" style="margin-top:12px"><div class="facts">
       <div class="fact"><div class="k">Barcode · Code 128</div><div class="v mono" style="font-size:14px">${esc(l.code || '—')}</div></div>
       <div class="fact"><div class="k">Items here</div><div class="v">${l.count ?? 0}</div></div>
@@ -1206,6 +1164,172 @@ async function viewLocationForm(root, short) {
 }
 
 /* =============================== SALES =============================== */
+/* =============================== MOVE (by location) =============================== */
+const NO_LOC = '__none__';   // "items with no location" in the From list
+
+/**
+ * #/move                 pick the From location
+ * #/move/loc/<short>     start from that location (Locations page)
+ * #/move/unassigned      start from items with no location
+ * #/move/<auction id>    start from that item's location with it ticked (Look up › Move)
+ */
+async function viewMove(root, a, b) {
+  const token = current();
+  let from = a === 'loc' && b ? b : a === 'unassigned' ? NO_LOC : store.get('move.from', '');
+  let preselect = a && isAuctionId(String(a)) ? String(a) : '';
+  let items = [], undo = null;
+  const picked = new Set(preselect ? [preselect] : []);
+
+  root.innerHTML = `
+    <div class="view-head"><div class="ic">${icon('move')}</div><div><h1>Move</h1><p>Pick a location, tick the items, then choose where they go.</p></div></div>
+    <div class="card panel" id="fromCard">${skeleton(1, 60)}</div>
+    <div id="moveMsg"></div>
+    <div id="moveList"></div>
+    <div class="move-bar" id="moveBar" hidden></div>`;
+
+  try { await loadLocations(); } catch { /* the cached list is used */ }
+  if (stale(token)) return;
+
+  if (preselect) {
+    try {
+      const d = await call('lookup', { id: preselect, quiet: true, sheetOnly: true });
+      if (stale(token)) return;
+      const it = d.item;
+      if (!it) { $('#moveMsg').innerHTML = notice('warn', `<b>${esc(preselect)}</b> isn’t in inventory yet. <a href="#/receive/${esc(preselect)}">Receive it</a> first.`); preselect = ''; picked.clear(); }
+      else if (CLOSED.includes(it.status)) { $('#moveMsg').innerHTML = notice('warn', `<b>${esc(preselect)}</b> is ${esc(it.status)}, so it isn’t on any location’s list.`); preselect = ''; picked.clear(); }
+      else from = it.location || NO_LOC;
+    } catch (e) { $('#moveMsg').innerHTML = notice('err', esc(e.message)); }
+  }
+
+  const fromLabel = v => v === NO_LOC ? 'no location' : v;
+  const drawFrom = () => {
+    const p = locationPicker('moveFrom', from === NO_LOC ? '' : from, 'From', { none: '— Choose a location —' });
+    $('#fromCard').innerHTML = p.html;
+    $('#moveFrom').insertAdjacentHTML('beforeend', `<option value="${NO_LOC}">Items with no location</option>`);
+    if (from === NO_LOC) $('#moveFrom').value = NO_LOC;
+    p.wire($('#fromCard'), v => { from = v; store.set('move.from', v === NO_LOC ? '' : v); picked.clear(); preselect = ''; $('#moveMsg').innerHTML = ''; loadItems(); });
+  };
+
+  const drawBar = () => {
+    const bar = $('#moveBar');
+    if (!from) { bar.hidden = true; return; }
+    const toWas = $('#moveTo') ? $('#moveTo').value : store.get('move.to', '');
+    const p = locationPicker('moveTo', toWas, 'Move to', { none: '— Choose destination —' });
+    bar.hidden = false;
+    bar.innerHTML = `<div class="card mb-inner">${p.html}<button class="btn btn-primary btn-lg btn-block" id="moveGo" type="button"></button></div>`;
+    p.wire(bar, v => { store.set('move.to', v); label(); });
+    $('#moveGo').onclick = doMove;
+    label();
+  };
+
+  const label = () => {
+    const go = $('#moveGo'); if (!go) return;
+    const to = $('#moveTo').value, n = picked.size, same = to && from !== NO_LOC && to.toLowerCase() === from.toLowerCase();
+    go.disabled = !n || !to || same;
+    go.innerHTML = icon('move') + (!n ? 'Tick the items to move' : !to ? `Choose where ${n === 1 ? 'it goes' : 'they go'}` : same ? 'Pick a different location'
+      : `Move ${n} item${n === 1 ? '' : 's'} → ${esc(to)}`);
+    const all = $('#mvAll');
+    if (all) {
+      const vis = visible();
+      all.checked = vis.length > 0 && vis.every(it => picked.has(it.id));
+      all.indeterminate = !all.checked && vis.some(it => picked.has(it.id));
+    }
+    const c = $('#mvCount'); if (c) c.textContent = `${n} of ${items.length} selected`;
+  };
+
+  const filterText = () => ($('#mvFilter') ? $('#mvFilter').value.trim().toLowerCase() : '');
+  const visible = () => { const f = filterText(); return f ? items.filter(it => it.id.includes(f) || (it.title || '').toLowerCase().includes(f)) : items; };
+
+  const drawList = () => {
+    const box = $('#moveList');
+    if (!items.length) { box.innerHTML = `<div class="card"><div class="empty">${from === NO_LOC ? 'Every item in stock has a location.' : `Nothing stocked at ${esc(from)}.`}</div></div>`; return; }
+    const listHtml = list => list.map(it => `<li class="${picked.has(it.id) ? 'on' : ''}" data-id="${esc(it.id)}"><label>
+      <input type="checkbox" value="${esc(it.id)}" ${picked.has(it.id) ? 'checked' : ''} aria-label="Select ${esc(it.id)}">
+      <span class="mp">${it.image ? `<img src="${esc(it.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>
+      <span class="mt"><div>${esc(it.title || 'Item ' + it.id)}</div><div>#${esc(it.id)} · ${esc(it.status)}${it.condition ? ' · ' + esc(it.condition) : ''}</div></span></label></li>`).join('');
+    const head = $('#mvHead');
+    if (!head) {
+      box.innerHTML = `
+        <div class="section-label">${items.length} item${items.length === 1 ? '' : 's'} at ${esc(fromLabel(from))}</div>
+        <div class="card move-card">
+          <div class="move-head" id="mvHead">
+            <label class="check"><input type="checkbox" id="mvAll">Select all</label>
+            <span class="dim" id="mvCount"></span>
+          </div>
+          ${items.length > 8 ? `<div class="mv-filter"><input class="input" id="mvFilter" type="search" placeholder="Filter by ID or title" autocomplete="off"></div>` : ''}
+          <ul class="mini-list move-list" id="mvList"></ul>
+        </div>`;
+      $('#mvAll').onchange = ev => { visible().forEach(it => ev.target.checked ? picked.add(it.id) : picked.delete(it.id)); paint(); };
+      if ($('#mvFilter')) $('#mvFilter').oninput = paint;
+      $('#mvList').onchange = ev => {
+        const cb = ev.target.closest('input[type=checkbox]'); if (!cb) return;
+        cb.checked ? picked.add(cb.value) : picked.delete(cb.value);
+        cb.closest('li').classList.toggle('on', cb.checked);
+        label();
+      };
+    }
+    function paint() { const vis = visible(); $('#mvList').innerHTML = vis.length ? listHtml(vis) : '<li><div class="empty">No items match.</div></li>'; label(); }
+    paint();
+  };
+
+  async function loadItems() {
+    const t = current();
+    undo = null;
+    $('#moveList').innerHTML = from ? `<div class="section-label">Loading…</div>${skeleton(3, 64)}` : '';
+    drawBar();
+    if (!from) return;
+    try {
+      const r = await call('locationItems', { short: from === NO_LOC ? '' : from });
+      if (stale(t) || stale(token)) return;
+      items = r.items || [];
+      for (const id of [...picked]) if (!items.some(it => it.id === id)) picked.delete(id);
+      $('#moveList').innerHTML = '';
+      drawList();
+      label();
+      if (preselect) { $(`#mvList li[data-id="${CSS.escape(preselect)}"]`)?.scrollIntoView({ block: 'center' }); preselect = ''; }
+    } catch (e) { if (!stale(t)) $('#moveList').innerHTML = `<div class="card pad">${notice('err', esc(e.message))}</div>`; }
+  }
+
+  async function doMove(ev, ids = [...picked], dest = $('#moveTo').value, isUndo = false) {
+    const go = $('#moveGo');
+    if (!ids.length || !dest) return;
+    busyBtn(go, true, isUndo ? 'Undoing…' : `Moving ${ids.length}…`);
+    try {
+      const r = await call('moveMany', { ids, to: dest });
+      if (stale(token)) return;
+      const moved = r.moved || [], skipped = r.skipped || [];
+      const fromWas = from;
+      picked.clear();
+      S.locAt = 0; S.invAt = 0;
+      loadLocations(true).catch(() => {});
+      const skipTxt = skipped.length ? `<br>${skipped.length} not moved: ${skipped.slice(0, 6).map(s => `${esc(s.id)} (${esc(s.reason)})`).join(', ')}${skipped.length > 6 ? '…' : ''}` : '';
+      const canUndo = !isUndo && moved.length && fromWas !== NO_LOC;
+      $('#moveMsg').innerHTML = notice(skipped.length ? 'warn' : 'ok',
+        `${isUndo ? 'Moved back:' : 'Moved'} <b>${moved.length}</b> item${moved.length === 1 ? '' : 's'} ${isUndo ? 'to' : 'from ' + esc(fromLabel(fromWas)) + ' to'} <b>${esc(r.to || dest)}</b>.${skipTxt}` +
+        (canUndo ? ` <button type="button" class="linkish" id="mvUndo">Undo</button>` : '') + (r.slow ? '<br><small>Paste the new Code.gs into Apps Script to make big moves a single step.</small>' : ''));
+      undo = canUndo ? { ids: moved.map(m => m.id), to: fromWas } : null;
+      if (undo) $('#mvUndo').onclick = () => doMove(null, undo.ids, undo.to, true);
+      toast(`${isUndo ? 'Moved back' : 'Moved'} ${moved.length} → ${r.to || dest}`);
+      navigator.vibrate?.(40);
+      $('#moveMsg').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const t = current();
+      const fresh = await call('locationItems', { short: fromWas === NO_LOC ? '' : fromWas });
+      if (stale(t) || stale(token)) return;
+      items = fresh.items || [];
+      $('#moveList').innerHTML = '';
+      drawList();
+      label();
+    } catch (e) {
+      if (stale(token)) return;
+      toast(e.message, true);
+      $('#moveMsg').innerHTML = notice('err', esc(e.message));
+    } finally { if (!stale(token) && $('#moveGo')) { busyBtn($('#moveGo'), false); label(); } }
+  }
+
+  drawFrom();
+  loadItems();
+}
+
 /* =============================== BULK RECEIVE =============================== */
 /**
  * Pasted rows (from Excel: one item per row, cells separated by tabs) -> sliBuy Auction IDs.

@@ -3,8 +3,8 @@
 //   kind 'item'     — sliBuy Auction ID (Code 128)
 //   kind 'location' — location label (Code 128, e.g. LOC00001)
 //   kind 'hd'       — Home Depot return label: any barcode on it "locks on", then OCR reads the 100… SKU
-import { icon } from './icons.js?v=1.4.0';
-import { prepareOcr, readSku, anglesFor, ocrState } from './ocr.js?v=1.4.0';
+import { icon } from './icons.js?v=1.5.0';
+import { prepareOcr, readSku, anglesFor, ocrState } from './ocr.js?v=1.5.0';
 
 const POLYFILL = 'https://cdn.jsdelivr.net/npm/barcode-detector@3.2.5/dist/es/ponyfill.js';
 export const FORMATS = {
