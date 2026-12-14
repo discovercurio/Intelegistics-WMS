@@ -62,6 +62,7 @@ const ROUTES = {
   move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Pick a location · move many items at once', render: viewMove },
   dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a, b) => viewFlow(r, 'dispose', a, b) },
   list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a, b) => viewFlow(r, 'list', a, b) },
+  slibuy: { section: 'Market', title: 'sliBuy Store', icon: 'inventory', desc: 'Browse auctions and live bids', render: viewSlibuy },
   sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a, b) => viewFlow(r, 'sell', a, b) },
   scrap: { section: 'Market', title: 'Scrapped', icon: 'scrap', desc: 'Record a scrap amount', render: (r, a, b) => viewFlow(r, 'scrap', a, b) },
   bulk: { section: 'Admin', title: 'Bulk receive', icon: 'bulk', desc: 'Paste Auction IDs · receive them all', render: viewBulk },
@@ -118,6 +119,7 @@ function route() {
   $('#pageTitle').textContent = r.title;
   document.title = `${r.title} · Intelegistics WMS`;
   $$('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.route === name));
+  view.classList.toggle('view-market', name === 'slibuy');
   S.viewToken++;
   view.innerHTML = '';
   window.scrollTo(0, 0);
@@ -199,11 +201,27 @@ $('#loginForm').onsubmit = async e => {
 
 function showLogin(message) {
   S.user = null;
+  view.querySelector('.market-frame')?.remove();
   appEl.hidden = true; loginEl.hidden = false; $('#splash').hidden = true;
   $('#loginError').textContent = message || '';
   setTimeout(() => { if (!$('#loginUser').value) $('#loginUser').focus({ preventScroll: true }); }, 50);
 }
 authEvents.addEventListener('signedout', () => { closeSheet(true); showLogin('Your session ended. Please sign in again.'); });
+
+function viewSlibuy(root) {
+  const frame = document.createElement('iframe');
+  frame.className = 'market-frame';
+  frame.title = 'sliBuy Store';
+  frame.src = '/slibuy/index.html';
+  root.append(frame);
+}
+
+window.addEventListener('message', event => {
+  const frame = view.querySelector('.market-frame');
+  if (frame && event.origin === location.origin && event.source === frame.contentWindow && event.data === 'wms:market-signedout') {
+    authEvents.dispatchEvent(new Event('signedout'));
+  }
+});
 
 function drawerUser() { $('#drawerUser').textContent = `Signed in as ${S.user} · Scanner: ${MODES[scanMode()].name}`; }
 

@@ -140,6 +140,12 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--surface-3); border: 1px solid var(--line); font-weight: 800; font-size: 15px; display: grid; place-items: center; text-transform: uppercase; }
 
 .view { display: block; padding: 16px calc(var(--right) + 16px) calc(var(--bottom) + 40px) calc(var(--left) + 16px); max-width: 720px; margin: 0 auto; outline: none; }
+.view-market { max-width: none; padding: 0 var(--right) var(--bottom) var(--left); }
+.market-frame {
+  display: block; width: 100%; border: 0; color-scheme: light;
+  height: calc(100vh - var(--bar-h) - var(--top) - var(--bottom));
+  height: calc(100dvh - var(--bar-h) - var(--top) - var(--bottom));
+}
 .view-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 16px; }
 .view-head .ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); color: #fff; flex: none; }
 .view-head h1 { font-size: 22px; margin: 0; line-height: 1.15; font-weight: 800; }

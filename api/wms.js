@@ -10,9 +10,10 @@ const { requireUser } = require('../lib/session');
 const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 const homedepot = require('../lib/homedepot');
+const { marketQuotes } = require('../lib/market');
 
 const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'locationAddMany', 'locationDeleteMany', 'dispose', 'list', 'sell', 'scrap',
-  'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
+  'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales', 'marketQuotes']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
 module.exports = async function handler(req, res) {
@@ -24,6 +25,7 @@ module.exports = async function handler(req, res) {
     const action = String(body.action || '');
     if (!ACTIONS.has(action)) throw new HttpError(400, 'Unknown action.');
     const data = body.data && typeof body.data === 'object' ? body.data : {};
+    if (action === 'marketQuotes') return send(res, 200, { ok: true, data: await marketQuotes(data.items) });
     const ctx = context(req, user, body);
     if (data.bulk === true) ctx.source = 'Bulk';   // Log tab shows these came from Admin › Bulk receive
 

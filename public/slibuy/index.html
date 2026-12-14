@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#f36921">
+  <meta name="description" content="Discover factory-sealed auctions and high-value finds from your sliBuy scanner. Browse categories, compare auction prices, and save your favorites.">
+  <title>The Daily Find · sliBuy Auction Explorer</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#results">Skip to auctions</a>
+  <header class="site-header">
+    <div class="header-inner wrap">
+      <a href="#" class="brand" aria-label="sliBuy The Daily Find home"><img src="assets/slibuy.png" alt="sliBuy" width="100" height="40"><span class="brand-divider"></span><span class="brand-title">the daily find<span>AUCTION EXPLORER</span></span></a>
+      <nav aria-label="Main navigation"><a class="nav-active" href="#browse">Browse auctions</a><button id="aboutButton" class="text-button">How it works</button></nav>
+      <div class="header-actions">
+        <button class="header-pill header-favorites" id="headerFavorites" title="Your saved favorites"><span data-icon="star"></span><span class="header-pill-label">Favorites</span><span class="count" id="headerFavoritesCount">0</span></button>
+        <button class="header-pill header-trash" id="headerTrash" title="Auctions you've hidden"><span data-icon="trash"></span><span class="header-pill-label">My trash</span><span class="count" id="headerTrashCount">0</span></button>
+      </div>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="intro" aria-labelledby="heroTitle">
+      <div class="intro-copy">
+        <p class="eyebrow"><span class="tiny-star">✳</span> LESS SCROLLING. MORE DISCOVERING.</p>
+        <h1 id="heroTitle">Big finds. <span>Small bids.</span></h1>
+        <p class="intro-description">Factory-sealed favorites and high-value surprises from your daily sliBuy scan, sorted so the good stuff is easy to spot.</p>
+      </div>
+      <div class="intro-side">
+        <div class="intro-stats" role="group" aria-label="Jump to">
+          <button class="stat" data-jump="all"><strong id="statTotal">—</strong><span>auctions to explore</span></button>
+          <button class="stat" data-jump="today"><strong id="statToday">—</strong><span>ending today</span></button>
+          <button class="stat stat-favorites" data-jump="favorites"><strong id="statFavorites">0</strong><span>saved favorites</span></button>
+        </div>
+        <div class="status-strip" aria-label="Auction data status">
+          <span class="status-item"><span data-icon="clock"></span><span>Catalog scan <strong id="scanTime">Connecting to your sheet…</strong></span></span>
+          <span class="status-item"><span data-icon="refresh"></span><span id="liveStatus">Live bids refresh automatically.</span></span>
+          <span class="status-item status-next" title="The scanner runs daily around 7 AM Central and may finish later."><span class="live-dot"></span><span>Next scan in <strong class="countdown"><b id="refreshHours">--</b>:<b id="refreshMinutes">--</b>:<b id="refreshSeconds">--</b></strong></span></span>
+        </div>
+      </div>
+    </section>
+
+    <section id="browse" class="browse" aria-label="Browse auctions">
+      <div class="browse-head">
+        <div class="search-row"><div class="search-box"><span data-icon="search"></span><label class="sr-only" for="search">Search auctions</label><input id="search" type="search" placeholder="Search titles, brands, auction IDs…" autocomplete="off"><kbd aria-hidden="true">/</kbd></div><button id="refreshButton" class="refresh-button" title="Read the latest sheet data"><span data-icon="refresh"></span><span>Refresh</span></button></div>
+        <div class="browse-tabs" role="group" aria-label="Auction view"><button data-view="all" class="active" aria-pressed="true">All auctions <span id="allCount">—</span></button><button data-view="today" aria-pressed="false"><span data-icon="clock"></span> Ending today <span id="todayCount">—</span></button><button data-view="favorites" aria-pressed="false"><span data-icon="star"></span> Favorites <span id="favoritesCount">0</span></button><button data-view="trash" aria-pressed="false"><span data-icon="trash"></span> My trash <span id="trashCount">0</span></button><span class="tabs-note"><span data-icon="shield"></span> Favorites &amp; trash stay in this browser</span></div>
+      </div>
+      <div id="dataNotice" class="data-notice" role="status" hidden></div>
+      <div class="catalog-layout">
+        <aside id="filters" class="filters" aria-label="Auction filters">
+          <div class="filter-heading"><h2>Refine your finds</h2><button id="resetFilters" class="subtle-button">Reset</button><button id="closeFilters" class="icon-button mobile-only" aria-label="Close filters"><span data-icon="close"></span></button></div>
+          <div class="filter-block"><h3>Categories</h3><div id="categoryList" class="category-list"><span class="loading-categories">Loading categories…</span></div></div>
+          <div class="filter-block"><label class="filter-label" for="condition">Condition</label><select id="condition"><option value="">All conditions</option></select></div>
+          <div class="filter-block"><h3>Auction price</h3><div class="price-range"><label><span>Min $</span><input id="minPrice" type="number" min="0" step="1" placeholder="0" inputmode="decimal"></label><span class="range-dash">–</span><label><span>Max $</span><input id="maxPrice" type="number" min="0" step="1" placeholder="Any" inputmode="decimal"></label></div><p id="priceError" class="field-error" hidden>Maximum must be at least the minimum.</p></div>
+          <div class="filter-block"><label class="filter-label" for="savings">Below MSRP</label><select id="savings"><option value="0">Any amount</option><option value="25">25% or more</option><option value="50">50% or more</option><option value="75">75% or more</option><option value="90">90% or more</option></select></div>
+          <div class="filter-block"><label class="filter-label" for="location">Pickup location</label><select id="location"><option value="">All locations</option></select></div>
+          <label class="checkbox-label"><input id="showEnded" type="checkbox"><span>Include ended auctions</span></label>
+          <div class="sidebar-tip"><span data-icon="star"></span><p>Make it yours.<br><span>Star a find to save it to Favorites, or trash it to hide it. Both stay in this browser.</span></p></div>
+        </aside>
+        <div class="results-section" id="results" tabindex="-1">
+          <div class="results-toolbar"><div><p class="section-eyebrow" id="resultsEyebrow">THE GOOD STUFF</p><h2 id="resultsTitle">All auctions <span id="resultCount"></span></h2></div><div class="sort-controls"><button class="filter-toggle" id="openFilters" aria-controls="filters" aria-expanded="false"><span data-icon="sliders"></span> Filters<span class="filter-toggle-count" id="filterCount" hidden></span></button><label class="sr-only" for="sort">Sort auctions</label><select id="sort"><option value="ending">Ending soonest</option><option value="price-low">Bid: low to high</option><option value="price-high">Bid: high to low</option><option value="savings">Most below MSRP</option><option value="msrp">Highest MSRP</option><option value="title">Title: A to Z</option></select><div class="view-toggle" role="group" aria-label="Display style"><button id="gridView" class="active" aria-label="Grid view" aria-pressed="true"><span data-icon="grid"></span></button><button id="listView" aria-label="List view" aria-pressed="false"><span data-icon="list"></span></button></div></div></div>
+          <div class="quick-picks" role="group" aria-label="Quick picks"><span class="quick-label">Quick picks</span><button data-pick="soon" aria-pressed="false"><span data-icon="clock"></span> Ends within 1 hour</button><button data-pick="cheap" aria-pressed="false">Bid under $10</button><button data-pick="deal" aria-pressed="false">75%+ below MSRP</button><button data-pick="highmsrp" aria-pressed="false">MSRP $300+</button></div>
+          <div class="results-meta"><span id="showingText" role="status" aria-live="polite">Finding your next great auction…</span><button class="subtle-button" id="restoreAll" hidden>Restore all trashed items</button><button class="subtle-button" id="clearFavorites" hidden>Clear all favorites</button></div>
+          <div id="activeFilters" class="active-filters" aria-label="Active filters"></div>
+          <div id="auctionGrid" class="auction-grid" aria-busy="true"></div>
+          <div id="emptyState" class="empty-state" hidden><span data-icon="search" id="emptyIcon"></span><h3 id="emptyTitle">No finds just yet</h3><p id="emptyMessage"></p><button id="emptyAction" class="primary-button">Clear filters</button></div>
+          <div class="load-more-wrap"><button id="loadMore" class="load-more" hidden>Show more auctions <span data-icon="arrow-down"></span></button><p id="pageProgress"></p></div>
+        </div>
+      </div>
+    </section>
+    <section class="closing-note"><span data-icon="sparkles"></span><div><h2>The thrill is in the find.</h2><p>Discover here. Check the latest details and place your bid on sliBuy.</p></div><a href="https://www.slibuy.com" target="_blank" rel="noopener noreferrer">Explore sliBuy <span data-icon="external"></span></a></section>
+  </main>
+  <footer class="wrap"><div class="footer-brand">the daily find<span>An independent auction explorer for sliBuy finds.</span></div><p>Fees and taxes may apply. Check the official auction before bidding.<br>Schedules and auction details are subject to change on sliBuy.</p><a id="sheetLink" href="https://docs.google.com/spreadsheets/d/1_wqWVF2aKz6cFcCUVI-Iro7cC7zhailawJb0n_1PpMw/edit?gid=1831520998" target="_blank" rel="noopener noreferrer">View source sheet <span data-icon="external"></span></a></footer>
+  <button id="backToTop" class="back-to-top" aria-label="Back to search" hidden><span data-icon="arrow-up"></span></button>
+  <div id="toast" class="toast" role="status" hidden><span id="toastMessage"></span><button id="undoButton">Undo</button><button id="dismissToast" aria-label="Dismiss notification"><span data-icon="close"></span></button></div>
+  <div id="filterBackdrop" class="filter-backdrop" hidden></div>
+  <dialog id="aboutDialog"><button id="closeAbout" class="icon-button dialog-close" aria-label="Close how it works"><span data-icon="close"></span></button><p class="eyebrow">MEET YOUR DAILY FIND</p><h2>A better way to browse.</h2><ol><li><strong>The scanner does the hunting.</strong><p>Your Google Sheet collects matching sliBuy auctions. The store uses the scanner for its catalog and checks sliBuy for current prices and closing times on displayed cards.</p></li><li><strong>You make it yours.</strong><p>Search, pick categories, and filter by price. Star a find to save it to Favorites; trash one to hide it. Both are kept in this browser only, and saved favorites stay listed even after they drop out of the next scan.</p></li><li><strong>Finish the hunt on sliBuy.</strong><p>Open an auction to check the live bid, condition, pickup details, fees, and official end time before bidding.</p></li></ol><div class="dialog-note">The next-scan countdown targets 7 AM America/Chicago and adjusts for daylight saving time. The Google Apps Script scanner runs around that time and may finish later. The store reads the sheet every 5 minutes while open. Prices from the scan are labeled until a live price is available.</div></dialog>
+  <noscript><div class="noscript">Please enable JavaScript to load auctions from the public Google Sheet.</div></noscript>
+</body>
+</html>
