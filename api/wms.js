@@ -4,16 +4,17 @@
  * "lookup" also fetches the product in parallel:
  *   10-digit SKU starting with 100  -> Home Depot  (lib/homedepot.js)
  *   anything else                   -> sliBuy auction (lib/slibuy.js)
+ * "pending" and "sell" also notify the phones that asked for it (lib/push.js; devices on the sheet's Devices tab).
  */
 const { send, fail, readJson, context, header, HttpError } = require('../lib/http');
 const { requireUser } = require('../lib/session');
 const { callGas } = require('../lib/gas');
 const slibuy = require('../lib/slibuy');
 const homedepot = require('../lib/homedepot');
-const { marketQuotes } = require('../lib/market');
+const push = require('../lib/push');
 
 const ACTIONS = new Set(['lookup', 'summary', 'inventory', 'receive', 'move', 'moveMany', 'locationAddMany', 'locationDeleteMany', 'dispose', 'list', 'sell', 'scrap',
-  'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales', 'marketQuotes']);
+  'pending', 'unpend', 'pushKey', 'pushSave', 'pushDelete', 'pushTest', 'locations', 'locationSave', 'locationDelete', 'locationItems', 'nextCode', 'sales']);
 const CREATES = new Set(['dispose', 'list', 'sell', 'scrap']);
 
 module.exports = async function handler(req, res) {
@@ -25,7 +26,6 @@ module.exports = async function handler(req, res) {
     const action = String(body.action || '');
     if (!ACTIONS.has(action)) throw new HttpError(400, 'Unknown action.');
     const data = body.data && typeof body.data === 'object' ? body.data : {};
-    if (action === 'marketQuotes') return send(res, 200, { ok: true, data: await marketQuotes(data.items) });
     const ctx = context(req, user, body);
     if (data.bulk === true) ctx.source = 'Bulk';   // Log tab shows these came from Admin › Bulk receive
 
@@ -33,14 +33,63 @@ module.exports = async function handler(req, res) {
     if (action === 'moveMany') return send(res, 200, { ok: true, data: await moveMany(data, ctx) });
     if (action === 'locationAddMany') return send(res, 200, { ok: true, data: await locationAddMany(data, ctx) });
     if (action === 'locationDeleteMany') return send(res, 200, { ok: true, data: await locationDeleteMany(data, ctx) });
+    if (action === 'pushKey') return send(res, 200, { ok: true, data: { publicKey: push.configured() ? push.publicKey() : '' } });
+    if (action === 'pushTest') return send(res, 200, { ok: true, data: await pushTest(data, ctx) });
+    if (action === 'pushSave') {
+      const sub = push.clean(data.subscription);
+      if (!sub) throw new HttpError(400, 'The browser didn’t give a usable push address.');
+      const keep = !Array.isArray(data.topics);   // renewal from the service worker: keep this device's choices
+      return send(res, 200, { ok: true, data: await callGas('pushSave', { ...sub, oldEndpoint: data.oldEndpoint || '', device: ctx.device, ...(keep ? {} : { topics: data.topics, own: !!data.own }) }, ctx) });
+    }
 
     // Receiving (or closing out an item that was never received) needs the product details for the new row.
     if (!data.item && (action === 'receive' || (CREATES.has(action) && data.create))) {
       data.item = await snapshot(data.id).catch(() => undefined);
     }
-    return send(res, 200, { ok: true, data: await callGas(action, data, ctx) });
+    const out = await callGas(action, data, ctx);
+    if (out && out.notify) await notify(out, action, data, ctx, body);
+    return send(res, 200, { ok: true, data: out });
   } catch (err) { fail(res, err); }
 };
+
+/**
+ * Pending / Sold: push a message to every device that asked for that event, except the phone that made the change
+ * (unless that phone ticked "my own changes too"). The device list never goes back to the browser.
+ */
+async function notify(out, action, data, ctx, body) {
+  const { topic, devices = [] } = out.notify;
+  delete out.notify;
+  if (!push.configured()) { out.notified = { sent: 0, note: 'Notifications aren’t set up on the server.' }; return; }
+  const self = String((body.client && body.client.push) || '');
+  const targets = devices.filter(d => d.endpoint !== self || d.own);
+  const it = out.item || {};
+  const title = it.title || `Item ${it.id || data.id}`;
+  const amount = action === 'sell' ? it.soldPrice : out.amount;
+  const money = v => (typeof v === 'number' && isFinite(v) ? '$' + v.toFixed(2) : '');
+  const message = {
+    title: topic === 'Sold' ? `Sold: ${title}` : `Pending sale: ${title}`,
+    body: [money(amount), it.location ? 'at ' + it.location : '', 'by ' + ctx.user, out.notes || ''].filter(Boolean).join(' · '),
+    url: `/#/lookup/${encodeURIComponent(it.id || data.id)}`,
+    tag: `item-${it.id || data.id}`,
+    image: /^https:\/\//.test(it.image || '') ? it.image : undefined,
+    topic
+  };
+  const r = await push.sendAll(targets, message, { origin: ctx.origin });
+  out.notified = { sent: r.sent, failed: r.failed };
+  if (r.gone.length) await callGas('pushDelete', { endpoints: r.gone }, ctx).catch(() => {});
+  if (r.errors.length) console.log('[push]', action, data.id, JSON.stringify(r.errors.slice(0, 5)));
+}
+
+/** Settings › Send a test: only to the device that asked. */
+async function pushTest(data, ctx) {
+  if (!push.configured()) throw new HttpError(400, 'Notifications aren’t set up on the server yet (VAPID keys missing).');
+  const sub = push.clean(data.subscription);
+  if (!sub) throw new HttpError(400, 'This device isn’t subscribed.');
+  const r = await push.sendAll([sub], { title: 'Intelegistics WMS', body: `Test notification for ${ctx.user}. Notifications work on this device.`, url: '/#/settings', tag: 'test', topic: 'Test' }, { origin: ctx.origin, ttl: 600 });
+  if (r.gone.length) throw new HttpError(410, 'The push service says this device’s subscription is gone. Turn notifications off and on again.');
+  if (!r.sent) throw new HttpError(502, 'The push service refused the message: ' + (r.errors[0] || 'unknown error'));
+  return { sent: r.sent };
+}
 
 const cleanId = v => String(v || '').replace(/\D/g, '');
 
