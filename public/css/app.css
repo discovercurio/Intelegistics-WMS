@@ -140,12 +140,6 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--surface-3); border: 1px solid var(--line); font-weight: 800; font-size: 15px; display: grid; place-items: center; text-transform: uppercase; }
 
 .view { display: block; padding: 16px calc(var(--right) + 16px) calc(var(--bottom) + 40px) calc(var(--left) + 16px); max-width: 720px; margin: 0 auto; outline: none; }
-.view-market { max-width: none; padding: 0 var(--right) var(--bottom) var(--left); }
-.market-frame {
-  display: block; width: 100%; border: 0; color-scheme: light;
-  height: calc(100vh - var(--bar-h) - var(--top) - var(--bottom));
-  height: calc(100dvh - var(--bar-h) - var(--top) - var(--bottom));
-}
 .view-head { display: flex; align-items: center; gap: 12px; margin: 2px 0 16px; }
 .view-head .ic { width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); color: #fff; flex: none; }
 .view-head h1 { font-size: 22px; margin: 0; line-height: 1.15; font-weight: 800; }
@@ -259,6 +253,7 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 .st-Stocked { background: #172554; color: #bfdbfe; border-color: #1e3a8a; }
 .st-Listed { background: #3b2105; color: #fcd34d; border-color: #78350f; }
 .st-Sold { background: #052e1a; color: #86efac; border-color: #14532d; }
+.st-Pending { background: #3a1606; color: #fdba74; border-color: #9a3412; }
 .st-Destroyed { background: #1f2937; color: #d1d5db; border-color: #374151; }
 .st-Scrapped { background: #2e1065; color: #c4b5fd; border-color: #4c1d95; }
 .st-NotAdded { background: transparent; color: var(--muted); border-style: dashed; }
@@ -391,6 +386,15 @@ select.input { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://ww
 .trace pre { margin: 0 14px 10px; padding: 10px; border-radius: 10px; background: var(--bg-deep); border: 1px solid var(--line); font: 12px/1.45 var(--mono);
   color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
 .trace .btn { margin: 0 14px 14px; }
+
+/* ---------------- pending + notifications ---------------- */
+.pend-t { color: #fdba74; font-weight: 700; }
+.push-topics { margin-top: 10px; display: grid; gap: 2px; }
+.push-topics .check { color: var(--text); }
+.vapid { margin-top: 14px; }
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.copy-row .input { flex: 1; min-width: 0; font-size: 12.5px; }
+.hint .i { width: 15px; height: 15px; vertical-align: -2px; }
 
 /* ---------------- move (by location) ---------------- */
 .move-card { overflow: hidden; }
