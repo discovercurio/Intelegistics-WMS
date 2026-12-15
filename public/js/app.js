@@ -1,8 +1,9 @@
 // Intelegistics WMS — app shell, router and screens.
-import { icon } from './icons.js?v=1.7.0';
-import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.7.0';
-import { scanCode, warmUp } from './scanner.js?v=1.7.0';
-import { prepareOcr, ocrState } from './ocr.js?v=1.7.0';
+import { icon } from './icons.js?v=1.8.1';
+import { call, me, login, logout, startGps, onGps, authEvents, client } from './api.js?v=1.8.1';
+import { scanCode, warmUp } from './scanner.js?v=1.8.1';
+import { prepareOcr, ocrState } from './ocr.js?v=1.8.1';
+import { pushState, TOPICS, prefs as pushPrefs, refreshPush, turnOn, turnOff, savePush, testPush, syncPush, makeVapidKeys } from './push.js?v=1.8.1';
 
 /* =============================== helpers =============================== */
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -62,7 +63,7 @@ const ROUTES = {
   move: { section: 'WMS', title: 'Move', icon: 'move', desc: 'Pick a location · move many items at once', render: viewMove },
   dispose: { section: 'WMS', title: 'Dispose', icon: 'dispose', desc: 'Mark destroyed · sold $0', render: (r, a, b) => viewFlow(r, 'dispose', a, b) },
   list: { section: 'Market', title: 'List', icon: 'list', desc: 'Mark as listed for sale', render: (r, a, b) => viewFlow(r, 'list', a, b) },
-  slibuy: { section: 'Market', title: 'sliBuy Store', icon: 'inventory', desc: 'Browse auctions and live bids', render: viewSlibuy },
+  pending: { section: 'Market', title: 'Pending sale', icon: 'pending', desc: 'Sale agreed · notifies the team', render: (r, a, b) => viewFlow(r, 'pending', a, b) },
   sell: { section: 'Market', title: 'Sell', icon: 'sell', desc: 'Record a sale amount', render: (r, a, b) => viewFlow(r, 'sell', a, b) },
   scrap: { section: 'Market', title: 'Scrapped', icon: 'scrap', desc: 'Record a scrap amount', render: (r, a, b) => viewFlow(r, 'scrap', a, b) },
   bulk: { section: 'Admin', title: 'Bulk receive', icon: 'bulk', desc: 'Paste Auction IDs · receive them all', render: viewBulk },
@@ -119,7 +120,6 @@ function route() {
   $('#pageTitle').textContent = r.title;
   document.title = `${r.title} · Intelegistics WMS`;
   $$('.nav-item').forEach(a => a.classList.toggle('active', a.dataset.route === name));
-  view.classList.toggle('view-market', name === 'slibuy');
   S.viewToken++;
   view.innerHTML = '';
   window.scrollTo(0, 0);
@@ -201,27 +201,11 @@ $('#loginForm').onsubmit = async e => {
 
 function showLogin(message) {
   S.user = null;
-  view.querySelector('.market-frame')?.remove();
   appEl.hidden = true; loginEl.hidden = false; $('#splash').hidden = true;
   $('#loginError').textContent = message || '';
   setTimeout(() => { if (!$('#loginUser').value) $('#loginUser').focus({ preventScroll: true }); }, 50);
 }
 authEvents.addEventListener('signedout', () => { closeSheet(true); showLogin('Your session ended. Please sign in again.'); });
-
-function viewSlibuy(root) {
-  const frame = document.createElement('iframe');
-  frame.className = 'market-frame';
-  frame.title = 'sliBuy Store';
-  frame.src = '/slibuy/index.html';
-  root.append(frame);
-}
-
-window.addEventListener('message', event => {
-  const frame = view.querySelector('.market-frame');
-  if (frame && event.origin === location.origin && event.source === frame.contentWindow && event.data === 'wms:market-signedout') {
-    authEvents.dispatchEvent(new Event('signedout'));
-  }
-});
 
 function drawerUser() { $('#drawerUser').textContent = `Signed in as ${S.user} · Scanner: ${MODES[scanMode()].name}`; }
 
@@ -234,6 +218,7 @@ function startApp(user) {
   startGps();
   warmUp(scanMode());
   loadLocations().catch(() => {});
+  refreshPush().then(syncPush).catch(() => {});   // notification state for this phone (quiet)
   if (!location.hash || location.hash === '#' || location.hash === '#/') history.replaceState(null, '', '#/home');
   route();
 }
@@ -380,10 +365,10 @@ async function viewHome(root) {
     const wk = s.week || {};
     $('#stats').innerHTML = `
       <div class="stat"><div class="k">On hand</div><div class="v">${s.onHand}</div><div class="s">${compact(s.stockCost)} cost · ${compact(s.stockMsrp)} MSRP</div></div>
-      <div class="stat"><div class="k">Listed</div><div class="v">${s.counts.Listed}</div><div class="s">${s.counts.Stocked} stocked</div></div>
+      <div class="stat"><div class="k">Listed</div><div class="v">${s.counts.Listed}</div><div class="s">${s.counts.Stocked} stocked${s.counts.Pending ? ` · <a href="#/inventory/Pending">${s.counts.Pending} pending</a>` : ''}</div></div>
       <div class="stat"><div class="k">Gross · 7d</div><div class="v">${moneyShort(wk.gross)}</div><div class="s">${wk.sold || 0} sold · ${wk.scrapped || 0} scrapped</div></div>
       <div class="stat"><div class="k">Net · 7d</div><div class="v ${wk.net < 0 ? 'neg' : wk.net > 0 ? 'pos' : ''}">${moneyShort(wk.net)}</div><div class="s">after ${moneyShort(wk.cogs)} cost</div></div>`;
-    $$('#stats .stat').forEach((el, i) => { el.style.cursor = 'pointer'; el.onclick = () => go(['inventory/Stocked', 'inventory/Listed', 'sales', 'sales'][i]); });
+    $$('#stats .stat').forEach((el, i) => { el.style.cursor = 'pointer'; el.onclick = ev => { if (!ev.target.closest('a')) go(['inventory/Stocked', 'inventory/Listed', 'sales', 'sales'][i]); }; });
     if (s.unassigned) $('#homeNotice').innerHTML = `<div style="margin-top:12px">${notice('warn', `<b>${s.unassigned}</b> item${s.unassigned === 1 ? ' has' : 's have'} no location. Use <a href="#/move/unassigned">Move</a> to shelve ${s.unassigned === 1 ? 'it' : 'them'}.`)}</div>`;
     $('#feed').innerHTML = s.recent.length ? `<ul class="feed">${s.recent.map(feedRow).join('')}</ul>` : '<div class="empty">No activity yet. Receive your first item to get started.</div>';
   } catch (e) {
@@ -407,6 +392,7 @@ const FLOW = {
   receive: { verb: 'Receive', rapid: true },
   dispose: { verb: 'Dispose' },
   list: { verb: 'List' },
+  pending: { verb: 'Mark pending' },
   sell: { verb: 'Sell' },
   scrap: { verb: 'Scrap' }
 };
@@ -561,6 +547,7 @@ function flowIntro(kind) {
     receive: `Scan ${what} to add it to inventory. Optionally scan a location barcode.`,
     dispose: 'Marks the item Destroyed and records $0 sold.',
     list: 'Marks the item Listed (overwrites its status).',
+    pending: `Scan ${what} when a sale is agreed. It stays on hand until you record the sale, and the team gets a notification.`,
     sell: `Scan ${what} and enter what it sold for.`,
     scrap: `Scan ${what} and enter what it was scrapped for.`
   }[kind];
@@ -656,7 +643,7 @@ function itemCard(d) {
       <div class="item-meta">
         <div class="item-id">${hd ? 'HD SKU' : 'AUCTION'} #${esc(d.id)}${cond ? ' · ' + esc(cond) : ''}</div>
         <div class="item-title">${esc(title)}</div>
-        <div class="chips">${statusChip(it && it.status)}${it && it.location ? `<span class="chip">${icon('locations')}${esc(it.location)}</span>` : it && ['Stocked', 'Listed'].includes(it.status) ? '<span class="chip">No location</span>' : ''}${e.live ? '<span class="chip st-live">Live on sliBuy</span>' : ''}${hd ? '<span class="chip st-hd">Home Depot</span>' : ''}</div>
+        <div class="chips">${statusChip(it && it.status)}${it && it.location ? `<span class="chip">${icon('locations')}${esc(it.location)}</span>` : it && ACTIVE.includes(it.status) ? '<span class="chip">No location</span>' : ''}${e.live ? '<span class="chip st-live">Live on sliBuy</span>' : ''}${hd ? '<span class="chip st-hd">Home Depot</span>' : ''}</div>
       </div>
     </div>
     <div class="facts">${facts.map(f => `<div class="fact ${f[3] || ''}"><div class="k">${esc(f[0])}</div><div class="v">${f[1]}${f[2] ? ` <small>${f[2]}</small>` : ''}</div></div>`).join('')}
@@ -669,7 +656,13 @@ function itemCard(d) {
 }
 
 function doneTitle(action, id) {
-  return { receive: 'Received', move: 'Moved', dispose: 'Disposed', list: 'Listed', sell: 'Sold', scrap: 'Scrapped' }[action] + ' ' + id;
+  return { receive: 'Received', move: 'Moved', dispose: 'Disposed', list: 'Listed', pending: 'Pending sale', unpend: 'Pending cancelled', sell: 'Sold', scrap: 'Scrapped' }[action] + ' ' + id;
+}
+function notifiedText(res) {
+  const n = res && res.notified;
+  if (!n) return '';
+  if (n.note) return n.note;
+  return n.sent ? `notified ${n.sent} device${n.sent === 1 ? '' : 's'}` : 'no other devices to notify';
 }
 function doneCard(action, d, before, res) {
   const it = d.item || {};
@@ -679,18 +672,21 @@ function doneCard(action, d, before, res) {
     move: res.unchanged ? `Already at ${it.location}` : `${(before && before.location) || 'No location'} → ${it.location}`,
     dispose: 'Destroyed · sold $0',
     list: `Status Listed${isNum(it.listPrice) ? ' · ' + money(it.listPrice) : ''}`,
-    sell: `${money(it.soldPrice)} · net ${signed(it.net ?? (it.soldPrice - (it.purchasePrice || 0)))}`,
+    pending: ['Status Pending', isNum(res.amount) ? money(res.amount) : '', notifiedText(res)].filter(Boolean).join(' · '),
+    unpend: `Back to ${it.status}`,
+    sell: [`${money(it.soldPrice)} · net ${signed(it.net ?? (it.soldPrice - (it.purchasePrice || 0)))}`, notifiedText(res)].filter(Boolean).join(' · '),
     scrap: `${money(it.soldPrice)} · net ${signed(it.net ?? (it.soldPrice - (it.purchasePrice || 0)))}`
   }[action];
   return `<div class="card done" style="margin-bottom:12px"><span class="dk">${icon('check')}</span><span><b>${esc(doneTitle(action, d.id))}</b><small>${esc(sub)}</small></span></div>`;
 }
 
 const CLOSED = ['Sold', 'Destroyed', 'Scrapped'];
+const ACTIVE = ['Stocked', 'Listed', 'Pending'];
 
 const PANELS = {
   lookup(panel, st) {
     const d = st.data, it = d.item, e = ext(d);
-    const acts = [['receive', 'Receive'], ['move', 'Move'], ['list', 'List'], ['sell', 'Sell'], ['scrap', 'Scrap'], ['dispose', 'Dispose']];
+    const acts = [['receive', 'Receive'], ['move', 'Move'], ['list', 'List'], ['pending', 'Pending'], ['sell', 'Sell'], ['scrap', 'Scrap'], ['dispose', 'Dispose']];
     const primary = !it ? 'receive' : '';
     const hist = d.history || [];
     const warnHtml = (!e.ok ? notice('warn', e.blocked
@@ -809,6 +805,40 @@ const PANELS = {
     };
   },
 
+  pending(panel, st, { submit }) {
+    const d = st.data, it = d.item;
+    if (!it) { panel.innerHTML = `<div class="card pad">${notice('warn', `<b>${esc(d.id)}</b> isn’t in inventory. <a href="#/receive/${esc(d.id)}">Receive it</a> first.`)}</div>`; return; }
+    if (CLOSED.includes(it.status)) { panel.innerHTML = `<div class="card pad">${notice('warn', `Already <b>${esc(it.status)}</b>${isNum(it.soldPrice) ? ' for ' + money(it.soldPrice) : ''}. A pending sale only applies to items on hand.`)}</div>`; return; }
+    if (it.status === 'Pending') {
+      panel.innerHTML = `<div class="card panel">
+          ${notice('info', '<b>Pending sale.</b> When it’s paid or picked up, record it with <b>Sell</b>. If the sale falls through, put it back.')}
+          <div style="height:14px"></div>
+          <a class="btn btn-primary btn-lg btn-block" href="#/sell/${esc(d.id)}">${icon('sell')}Sell it</a>
+          <label class="field" style="margin-top:14px"><span>Why it fell through (optional)</span><input class="input" id="notes" placeholder="Buyer no-show…"></label>
+          <div id="panelErr"></div>
+          <div class="btn-row"><button class="btn" id="backListed">${icon('list')}Back to Listed</button><button class="btn" id="backStocked">${icon('receive')}Back to Stocked</button></div>
+        </div>`;
+      const back = to => submit('unpend', { id: d.id, to, notes: $('#notes').value.trim() }, $(to === 'Listed' ? '#backListed' : '#backStocked'), 'Saving…');
+      $('#backListed').onclick = () => back('Listed');
+      $('#backStocked').onclick = () => back('Stocked');
+      return;
+    }
+    const on = pushState.subscribed;
+    panel.innerHTML = `<div class="card panel">
+        <label class="field"><span>Agreed price (optional)</span><div class="money-input"><input id="price" inputmode="decimal" placeholder="0.00" value="${isNum(it.listPrice) ? Number(it.listPrice).toFixed(2) : ''}"></div></label>
+        <label class="field"><span>Buyer / pickup (optional)</span><input class="input" id="notes" maxlength="120" placeholder="Marketplace buyer, picking up Sat 2pm"></label>
+        <p class="hint" style="margin:-4px 0 14px">${icon('bell')} Phones with notifications on for <b>Pending sale</b> get a message${on ? '' : ' (this one isn’t set up — see <a href="#/settings">Settings</a>)'}.</p>
+        <div id="panelErr"></div>
+        <button class="btn btn-primary btn-lg btn-block" id="go">${icon('pending')}Mark pending sale</button>
+      </div>`;
+    const goBtn = $('#go');
+    goBtn.onclick = () => {
+      const p = parseMoney($('#price').value);
+      if (Number.isNaN(p) || (p !== null && p < 0)) return toast('Price must be a number.', true);
+      submit('pending', { id: d.id, amount: p, notes: $('#notes').value.trim() }, goBtn, 'Saving…');
+    };
+  },
+
   sell(panel, st, h) { amountPanel(panel, st, h, 'sell'); },
   scrap(panel, st, h) { amountPanel(panel, st, h, 'scrap'); }
 };
@@ -853,7 +883,7 @@ function amountPanel(panel, st, { submit }, kind) {
 }
 
 /* =============================== INVENTORY =============================== */
-const INV_TABS = ['Stocked', 'Listed', 'Sold', 'Destroyed', 'Scrapped', 'All'];
+const INV_TABS = ['Stocked', 'Listed', 'Pending', 'Sold', 'Destroyed', 'Scrapped', 'All'];
 const INV_SORTS = [
   ['updated', 'Recently updated'], ['received_new', 'Newest received'], ['received_old', 'Oldest received'],
   ['closed', 'Recently closed'], ['price', 'Purchase price, high → low'], ['msrp', 'MSRP, high → low'], ['location', 'Location A → Z']
@@ -978,6 +1008,7 @@ function invRow(it, showStatus) {
   const where = it.location ? esc(it.location) : closed ? '' : '<span class="warn-t">No location</span>';
   const when = closed ? (it.closed ? `${esc(it.status)} ${fmtDay(it.closed)}` : esc(it.status))
     : it.status === 'Listed' ? `Listed${isNum(it.listPrice) ? ' at ' + money(it.listPrice) : ''}`
+    : it.status === 'Pending' ? `<span class="pend-t">Pending sale</span>`
     : it.received ? `Received ${fmtDay(it.received)}` : '';
   const net = isNum(it.net) ? Number(it.net) : null;
   const right = closed
@@ -1004,6 +1035,8 @@ function viewSettings(root) {
       ${card('slibuy', 'sliBuy', ['Scans the Code 128 Auction ID barcode', 'Looks the auction up on sliBuy', 'Receive fills the purchase price from the winning bid'])}
       ${card('homedepot', 'Home Depot', ['Point at the return label: any barcode on it locks on, then the app reads the <b>100…</b> SKU off the label (any angle)', 'Looks the SKU up on homedepot.com: title, photos, price (saved as MSRP), description', 'Receive asks for the <b>Condition</b>; purchase price stays blank'])}
     </div>
+    <div class="section-label">Notifications</div>
+    <div class="card pad" id="pushCard">${skeleton(1, 60)}</div>
     <div class="section-label">Label reader</div>
     <div class="card pad" id="ocrCard"></div>
     <p class="defs">Typing a number works in either mode: 10 digits starting with 100 is looked up on Home Depot, anything else on sliBuy. Location barcodes work the same in both modes.</p>`;
@@ -1034,6 +1067,70 @@ function viewSettings(root) {
     if (b) b.onclick = () => { prepareOcr().catch(() => {}); drawOcr(); };
   };
   drawOcr();
+  drawPushCard($('#pushCard'), current());
+}
+
+/** Settings › Notifications: this device's push on/off, which events, test; key setup when the server has none. */
+async function drawPushCard(box, token) {
+  try { await refreshPush(); } catch { /* shown below */ }
+  if (stale(token) || !box.isConnected) return;
+  const p = pushPrefs();
+  const boxes = (disabled = false) => `
+    <div class="push-topics">${TOPICS.map(([k, label]) => `<label class="check"><input type="checkbox" data-topic="${k}" ${p.topics.includes(k) ? 'checked' : ''} ${disabled ? 'disabled' : ''}>${label}</label>`).join('')}
+      <label class="check"><input type="checkbox" id="pushOwn" ${p.own ? 'checked' : ''} ${disabled ? 'disabled' : ''}>Also my own changes made on this phone</label></div>`;
+  const line = (dot, title, sub) => `<div class="ocr-line"><span class="ok-dot ${dot}"></span><span><b>${title}</b><small>${sub}</small></span></div>`;
+  const st = pushState;
+  if (!st.supported) {
+    box.innerHTML = line('off', 'Not available in this browser', 'Open the app from its home-screen icon in Chrome to get notifications.');
+    return;
+  }
+  if (st.publicKey === null) { box.innerHTML = line('off', 'Couldn’t check the server', 'Try again in a moment.'); return; }
+  if (!st.publicKey) {
+    box.innerHTML = `${line('off', 'Not set up on the server yet', 'Vercel needs a key pair before phones can be notified. One person sets this up once.')}
+      <button class="btn btn-block" id="vapidGen" style="margin-top:12px">${icon('settings')}Generate the keys</button><div id="vapidOut"></div>`;
+    $('#vapidGen').onclick = async () => {
+      const k = await makeVapidKeys();
+      $('#vapidOut').innerHTML = `<div class="vapid">
+          <p class="hint">In Vercel: <b>Project › Settings › Environment Variables</b>, add these two (Production), then <b>redeploy</b>. Keep the private key secret, and don’t change the pair later (every phone would have to turn notifications on again).</p>
+          <label class="field"><span>VAPID_PUBLIC_KEY</span><div class="copy-row"><input class="input mono" readonly value="${k.publicKey}"><button type="button" class="btn btn-sm" data-copyval>Copy</button></div></label>
+          <label class="field"><span>VAPID_PRIVATE_KEY</span><div class="copy-row"><input class="input mono" readonly value="${k.privateKey}"><button type="button" class="btn btn-sm" data-copyval>Copy</button></div></label></div>`;
+      $$('[data-copyval]', box).forEach(b => b.onclick = async () => {
+        const v = b.previousElementSibling.value;
+        try { await navigator.clipboard.writeText(v); toast('Copied'); } catch { b.previousElementSibling.select(); toast('Select and copy it', true); }
+      });
+    };
+    return;
+  }
+  if (st.permission === 'denied') {
+    box.innerHTML = line('off', 'Blocked on this phone', 'Android Settings › Apps › Chrome (or the installed app) › Notifications › allow this site, then come back here.');
+    return;
+  }
+  const readPrefs = () => ({ topics: $$('[data-topic]', box).filter(c => c.checked).map(c => c.dataset.topic), own: $('#pushOwn').checked });
+  if (!st.subscribed) {
+    box.innerHTML = `${line('off', 'Off on this phone', 'Get a notification when someone marks an item:')}${boxes()}
+      <button class="btn btn-primary btn-block" id="pushOn" style="margin-top:12px">${icon('bell')}Turn on notifications</button>`;
+    $('#pushOn').onclick = async ev => {
+      const q = readPrefs();
+      if (!q.topics.length) return toast('Tick at least one event.', true);
+      busyBtn(ev.currentTarget, true, 'Turning on…');
+      try { await turnOn(q); toast('Notifications on'); } catch (e) { toast(e.message, true); }
+      drawPushCard(box, token);
+    };
+    return;
+  }
+  box.innerHTML = `${line('', 'On for this phone', 'Notifies you when someone marks an item:')}${boxes()}
+    <div class="btn-row" style="margin-top:12px"><button class="btn" id="pushTest">${icon('bell')}Send a test</button><button class="btn btn-ghost" id="pushOff">Turn off</button></div>`;
+  $$('input', box).forEach(c => c.onchange = async () => {
+    const q = readPrefs();
+    if (!q.topics.length) { c.checked = true; return toast('Keep at least one, or use Turn off.', true); }
+    try { await savePush(q); toast('Saved'); } catch (e) { toast(e.message, true); }
+  });
+  $('#pushTest').onclick = async ev => {
+    const b = ev.currentTarget; busyBtn(b, true, 'Sending…');
+    try { await testPush(); toast('Sent — it should appear in a few seconds'); } catch (e) { toast(e.message, true); }
+    busyBtn(b, false);
+  };
+  $('#pushOff').onclick = async () => { await turnOff(); toast('Notifications off'); drawPushCard(box, token); };
 }
 
 /* =============================== LOCATIONS =============================== */
@@ -1921,7 +2018,11 @@ function niceStep(v) {
 }
 
 /* =============================== boot =============================== */
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
+  // a tapped notification asks an open app to show that item
+  navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'open' && e.data.url) location.href = e.data.url; });
+}
 
 (async function boot() {
   const user = await me();

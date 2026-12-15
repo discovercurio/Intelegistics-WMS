@@ -2,7 +2,8 @@
 
 export const client = {
   standalone: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
-  touch: navigator.maxTouchPoints > 1
+  touch: navigator.maxTouchPoints > 1,
+  push: (() => { try { return localStorage.getItem('wms.pushEndpoint') || ''; } catch { return ''; } })()   // this device's push address: not notified about its own changes
 };
 
 /* ---------------- GPS ---------------- */
