@@ -1,9 +1,12 @@
 {
   "name": "intelegistics-wms",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "private": true,
   "description": "Intelegistics WMS — mobile warehouse app (Vercel + Google Sheets)",
   "scripts": {
     "preview": "node dev/local-preview.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
   }
 }
